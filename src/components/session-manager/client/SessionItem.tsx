@@ -6,7 +6,7 @@ import {
   IconTriangleRightFillRegular,
   Tag,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionRow } from '../shared/protocol.ts'
 import type { SessionNode } from '../shared/tree.ts'
 import type { SessionSelection } from './operations-store.ts'

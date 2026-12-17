@@ -38,7 +38,8 @@ export function apply(ctx: Context): void {
         priority: -100,
         inject: (sessionId): SelectorInjected => {
           const directory = ctx.modelDirectories.directoryFor(sessionId)
-          const available = ctx.sessions.subagentAddress(sessionId) === undefined
+          const address = ctx.sessions.subagentAddress(sessionId)
+          const available = address === undefined || address.mode === 'continuable'
           return {
             teamCommands,
             available,

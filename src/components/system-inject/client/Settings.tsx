@@ -6,7 +6,7 @@ import {
   SegmentedTabs,
   IconPlusOutlineRegular,
   IconSearchOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { errorMessage } from '../../../shared/error.ts'
 import type { Route } from '../shared/protocol.ts'
 import type { CatalogPrompt, Prompt, Scope } from '../shared/state.ts'

@@ -56,15 +56,20 @@ export function installPermissions(ctx: Context, lookup: (id: string) => Policy 
     }
   }
 
-  ctx.tools.guard(({ agent, name }) => {
+  ctx.tools.guard(({ agent, name, parent: callParent }) => {
     if (!agent || !isSideSession(agent.id)) return
     sync(agent.session)
 
     if (offLimitsTools.has(name)) return '侧聊不支持调用子代理或团队协作工具：' + name
     const parent = parentOf(agent.id)
     if (!parent && !readTools.has(name)) return '侧聊处于只读模式，无法调用 ' + name
-    if (parent && name !== 'run_code' && !ctx.tools.get(name, ctx.agents.get(parent.id)))
-      return '主会话当前无法使用这个工具'
+    if (parent) {
+      const parentAgent = ctx.agents.get(parent.id)
+      const allowed = callParent
+        ? Boolean(ctx.tools.get(name, parentAgent) || ctx.tools.get('run_code', parentAgent))
+        : Boolean(ctx.tools.get(name, parentAgent))
+      if (!allowed) return '主会话当前无法使用这个工具'
+    }
   })
 
   for (const agent of ctx.agents.list()) {

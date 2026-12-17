@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { clamp, detentAt } from '../shared/slider-motion.ts'
 import { createSliderMotion } from './slider-motion-controller.ts'
 

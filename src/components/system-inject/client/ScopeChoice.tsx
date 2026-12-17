@@ -4,7 +4,7 @@ import {
   IconChevronDownOutlineRegular,
   Menu,
   PathLabel,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Scope } from '../shared/state.ts'
 
 export function ScopeChoice({

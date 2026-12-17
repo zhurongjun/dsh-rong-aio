@@ -1,10 +1,5 @@
 import { Context, symbols, type Fiber } from '@deepseek-ai/cordis'
-import type {
-  Agent,
-  AgentHandle,
-  CreateAgentOptions,
-  ResumeAgentOptions,
-} from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type { SessionHeader, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '../../../shared/session-events.ts'
@@ -13,9 +8,10 @@ const releasableHandles = new WeakMap<Agent, () => Promise<void>>()
 
 function sessionControllerFibers(ctx: Context): Set<Fiber> {
   const fibers = new Set<Fiber>()
+  const rootFiber = ctx[Context.root].fiber
   for (const key of Object.getOwnPropertySymbols(ctx.reflect.store)) {
     const impl = ctx.reflect.store[key]
-    if (impl?.name === 'sessionController' && impl.ctx.fiber !== ctx.root.fiber) {
+    if (impl?.name === 'sessionController' && impl.ctx.fiber !== rootFiber) {
       fibers.add(impl.ctx.fiber)
     }
   }
@@ -27,21 +23,20 @@ function isSessionControllerCaller(ctx: Context, callerCtx: unknown): boolean {
   const fibers = sessionControllerFibers(ctx)
   if (!fibers.size) return false
 
+  const rootFiber = ctx[Context.root].fiber
   let current: Fiber | undefined = callerCtx.fiber
-  while (current && current !== ctx.root.fiber) {
+  while (current && current !== rootFiber) {
     if (fibers.has(current)) return true
     current = current.parent?.fiber
   }
   return false
 }
 
+const AGENT_FACTORY_METHODS = ['create', 'resume', 'createFromData'] as const
+
 export function installSessionOccupancy(ctx: Context): void {
   const service = ctx.agents
   const target = Reflect.get(service, symbols.original) ?? service
-  const createDescriptor = Object.getOwnPropertyDescriptor(target, 'create')
-  const resumeDescriptor = Object.getOwnPropertyDescriptor(target, 'resume')
-  const originalCreate: (options: CreateAgentOptions) => Promise<AgentHandle> = target.create
-  const originalResume: (options: ResumeAgentOptions) => Promise<AgentHandle> = target.resume
 
   let active = true
   const track = (caller: object, handle: AgentHandle) => {
@@ -52,31 +47,22 @@ export function installSessionOccupancy(ctx: Context): void {
     return handle
   }
 
-  const wrappedCreate = async function (
-    this: typeof service,
-    options: CreateAgentOptions,
-  ): Promise<AgentHandle> {
-    const handle = await originalCreate.call(this, options)
-    return track(this, handle)
-  }
-
-  const wrappedResume = async function (
-    this: typeof service,
-    options: ResumeAgentOptions,
-  ): Promise<AgentHandle> {
-    const handle = await originalResume.call(this, options)
-    return track(this, handle)
-  }
-
-  Object.defineProperty(target, 'create', {
-    configurable: true,
-    writable: true,
-    value: wrappedCreate,
-  })
-  Object.defineProperty(target, 'resume', {
-    configurable: true,
-    writable: true,
-    value: wrappedResume,
+  const patches = AGENT_FACTORY_METHODS.map((method) => {
+    const descriptor = Object.getOwnPropertyDescriptor(target, method)
+    const original = target[method] as (
+      this: typeof service,
+      ...args: unknown[]
+    ) => Promise<AgentHandle>
+    const wrapped = async function (this: typeof service, ...args: unknown[]) {
+      const handle = await original.apply(this, args)
+      return track(this, handle)
+    }
+    Object.defineProperty(target, method, {
+      configurable: true,
+      writable: true,
+      value: wrapped,
+    })
+    return { method, descriptor, wrapped }
   })
 
   ctx.on('agent/disposed', ({ agent }) => {
@@ -85,13 +71,10 @@ export function installSessionOccupancy(ctx: Context): void {
 
   ctx.effect(() => () => {
     active = false
-    if (target.create === wrappedCreate) {
-      if (createDescriptor) Object.defineProperty(target, 'create', createDescriptor)
-      else delete (target as Partial<typeof target>).create
-    }
-    if (target.resume === wrappedResume) {
-      if (resumeDescriptor) Object.defineProperty(target, 'resume', resumeDescriptor)
-      else delete (target as Partial<typeof target>).resume
+    for (const { method, descriptor, wrapped } of patches) {
+      if (target[method] !== wrapped) continue
+      if (descriptor) Object.defineProperty(target, method, descriptor)
+      else Reflect.deleteProperty(target, method)
     }
   })
 }

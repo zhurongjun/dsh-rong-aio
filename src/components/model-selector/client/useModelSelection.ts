@@ -1,10 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { useStore } from 'zustand'
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type {
-  ModelCatalogModel,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import { errorMessage } from '../../../shared/error.ts'
 import {
   currentEffortOf,

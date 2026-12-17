@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import TeamService from '@deepseek-ai/dsh-agent-team'
-import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { executeToolBatch, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import {
+  defineTool,
+  type ToolDefinition,
+  type ToolRegistry,
+  type ToolRunContext,
+} from '@deepseek-ai/dsh-tools'
+import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { runtime, type RuntimeFixture } from './helpers/runtime.ts'
 
 interface WireMessage {
@@ -195,17 +201,13 @@ test('侧聊独立控制只读与跟随权限，禁止通过命令修改权限',
   await child.whenIdle()
 
   const runWrite = () =>
-    executeToolBatch(
-      {
-        agent: child,
-        signal,
-        calls: [
-          { type: 'tool-call', id: randomUUID() as ToolCallId, name: 'write', arguments: '{}' },
-        ],
-      },
-      new ToolExecutionPipeline(f.ctx),
-      () => 1,
-    )
+    f.ctx.tools.execute({
+      agent: child,
+      signal,
+      calls: [
+        { type: 'tool-call', id: randomUUID() as ToolCallId, name: 'write', arguments: '{}' },
+      ],
+    })
 
   await runWrite()
   assert.equal(writes, 0)
@@ -437,19 +439,26 @@ test('破甲与 Agent Team 主会话分叉侧聊时保留完整前缀，切换�
     text: ({ agent }) =>
       agent && f.ctx.agentTeams.isEnabled(agent) ? 'Agent Teams is available in this session.' : '',
   })
-  f.ctx.tools.register(
-    defineTool({
-      name: 'team_task_create',
-      description: 'Create team task',
-      parameters: {},
-      output: { schema: { type: 'string' }, render: () => [{ type: 'text', text: 'ok' }] },
-      execute: async () => {
-        teamCreated++
-        return 'ok'
-      },
-    } as never),
-    { when: ({ agent }) => Boolean(agent && f.ctx.agentTeams.isEnabled(agent)) },
-  )
+  const teamTaskTool = defineTool({
+    name: 'team_task_create',
+    description: 'Create team task',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: () => [{ type: 'text', text: 'ok' }] },
+    execute: async () => {
+      teamCreated++
+      return 'ok'
+    },
+  } as never)
+  const hasTeam = (scope: unknown) =>
+    typeof scope === 'object' &&
+    scope !== null &&
+    'session' in scope &&
+    f.ctx.agentTeams.isEnabled(scope as never)
+  f.ctx.tools.include({
+    get: (name, scope) =>
+      name === 'team_task_create' && hasTeam(scope) ? teamTaskTool : undefined,
+    getAll: (scope) => (hasTeam(scope) ? [teamTaskTool] : []),
+  })
 
   assert.equal(
     (
@@ -465,10 +474,11 @@ test('破甲与 Agent Team 主会话分叉侧聊时保留完整前缀，切换�
   assert.deepEqual(await f.run(), { kind: 'completed' })
 
   const parentRequest = f.wire.at(-1) as { input: WireMessage[]; tools: Array<{ name: string }> }
-  assert.ok(parentRequest.input[0].content[0].text?.startsWith(f.prompt.body))
-  assert.match(
-    parentRequest.input[0].content[0].text ?? '',
-    /Agent Teams is available in this session/,
+  assert.equal(parentRequest.input[0].content[0].text, f.prompt.body.trim())
+  assert.ok(
+    parentRequest.input[0].content.some((part) =>
+      /Agent Teams is available in this session/.test(part.text ?? ''),
+    ),
   )
   assert.ok(parentRequest.tools?.some((tool) => tool.name === 'team_task_create'))
 
@@ -485,22 +495,18 @@ test('破甲与 Agent Team 主会话分叉侧聊时保留完整前缀，切换�
       .status,
     200,
   )
-  await executeToolBatch(
-    {
-      agent: child,
-      signal,
-      calls: [
-        {
-          type: 'tool-call',
-          id: randomUUID() as ToolCallId,
-          name: 'team_task_create',
-          arguments: '{}',
-        },
-      ],
-    },
-    new ToolExecutionPipeline(f.ctx),
-    () => 1,
-  )
+  await f.ctx.tools.execute({
+    agent: child,
+    signal,
+    calls: [
+      {
+        type: 'tool-call',
+        id: randomUUID() as ToolCallId,
+        name: 'team_task_create',
+        arguments: '{}',
+      },
+    ],
+  })
   assert.equal(teamCreated, 0)
 
   await f.ctx.agentTeams.setEnabled(f.agent, false)
@@ -509,4 +515,386 @@ test('破甲与 Agent Team 主会话分叉侧聊时保留完整前缀，切换�
   const secondRequest = f.wire.at(-1) as { input: WireMessage[]; tools: unknown }
   assert.deepEqual(secondRequest.input.slice(0, parentRequest.input.length), parentRequest.input)
   assert.deepEqual(secondRequest.tools, parentRequest.tools)
+})
+
+test('旧版无分段系统提示的主会话在升级后新建侧聊可完成一次性重建，重建后仍保持漂移校验', async (t) => {
+  const f = await runtime(t, { side: true })
+  const removeOldTool = f.ctx.tools.register({
+    name: 'inspect_legacy',
+    description: '旧版工具说明',
+    parameters: { type: 'object' } as never,
+    output: {
+      schema: { type: 'string' } as never,
+      render: (_args: unknown, text: string) => [{ type: 'text', text }],
+    },
+    execute: async () => 'ok',
+  })
+  const signal = new AbortController().signal
+  await f.ctx.sessionController.prompt(
+    {
+      sessionId: f.agent.id,
+      requestId: randomUUID() as never,
+      mode: 'queue',
+      content: [{ type: 'text', text: '旧版本主会话问题' }],
+    },
+    signal,
+  )
+  await f.agent.whenIdle()
+
+  // 模拟 DSH 0.2.x 遗留日志：system/message 没有 source.sections，且工具定义随升级更新。
+  await f.agent.runMaintenance(async () => {
+    const { session } = f.agent
+    const read = await f.ctx.sessionQuery.readSession(f.agent.id)
+    const systemEvent = read.events.find(
+      (e) => session.surface.nodes.includes(e.seq) && e.type === 'system/message',
+    )
+    assert.ok(systemEvent)
+    session.append(
+      'system/message',
+      {
+        turn: 1,
+        step: 1,
+        message: createMessage({
+          role: 'system',
+          content: [{ type: 'text', text: 'legacy 0.2.2 system prompt' }],
+          source: { kind: 'system-prompt' },
+        }),
+      },
+      {
+        surfaceOp: { op: 'replace', startSeq: systemEvent.seq, endSeq: systemEvent.seq },
+        sourceEventSeqs: [systemEvent.seq],
+      },
+    )
+  })
+  removeOldTool()
+  f.ctx.tools.register({
+    name: 'inspect_legacy',
+    description: '新版工具说明',
+    parameters: { type: 'object' } as never,
+    output: {
+      schema: { type: 'string' } as never,
+      render: (_args: unknown, text: string) => [{ type: 'text', text }],
+    },
+    execute: async () => 'ok',
+  })
+
+  const id = await sendFirst(f, await draft(f), '升级后的侧聊首问')
+  const child = f.getAgent(id)
+  await child.whenIdle()
+  const firstEnd = (await child.session.readEvents()).at(-1) as
+    { data?: { reason?: { kind?: string } } } | undefined
+  assert.equal(firstEnd?.data?.reason?.kind, 'completed')
+  const upgraded = f.wire.at(-1) as {
+    input: Array<WireMessage & { source: { sections?: unknown[] } }>
+    tools: Array<{ name: string; description?: string }>
+  }
+  assert.equal(upgraded.input[0].role, 'system')
+  assert.ok(Array.isArray(upgraded.input[0].source.sections))
+  assert.match(JSON.stringify(upgraded.input), /旧版本主会话问题/)
+  assertSideOpening(upgraded.input, f.agent.id, '升级后的侧聊首问')
+  assert.equal(
+    upgraded.tools.find((tool) => tool.name === 'inspect_legacy')?.description,
+    '新版工具说明',
+  )
+
+  // 完成一次性升级重建后，后续提示词漂移仍必须被拦截。
+  const before = f.wire.length
+  const removeDrift = f.ctx.systemPrompt.section({
+    name: 'test:post-upgrade-drift',
+    order: 1,
+    text: '升级后的额外漂移段落',
+  })
+  assert.equal(((await f.run(child)) as { kind?: string }).kind, 'error')
+  assert.equal(f.wire.length, before)
+  removeDrift()
+  assert.equal(((await f.run(child)) as { kind?: string }).kind, 'completed')
+})
+
+test('侧聊压缩后触发系统提示重建时保持放行，但压缩期间发生提示词漂移仍被拦截', async (t) => {
+  const f = await runtime(t, { side: true })
+  let toggle = false
+  f.ctx.systemPrompt.section({
+    name: 'test:dynamic-before-fork',
+    order: 50,
+    text: () => (toggle ? '分段更新后的说明' : '初始说明'),
+  })
+
+  // 主会话在第一轮后发生过一次系统分段增量更新，产生多条 system/message 节点。
+  assert.deepEqual(await f.run(), { kind: 'completed' })
+  toggle = true
+  assert.deepEqual(await f.run(), { kind: 'completed' })
+
+  const id = await sendFirst(f, await draft(f), '压缩前侧聊提问')
+  const child = f.getAgent(id)
+  await child.whenIdle()
+
+  // 模拟 DSH 原生压缩：写入 compaction/summary 与 compact-checkpoint 替换节点（遮蔽 head system 之后的全部节点）。
+  const compact = async (target: typeof child) => {
+    await target.runMaintenance(async () => {
+      const { session } = target
+      const shadowed = session.surface.nodes.slice(1)
+      assert.ok(shadowed.length >= 2)
+      ;(session.append as (type: string, data: unknown) => void)('compaction/summary', {
+        turn: 1,
+        summary: '压缩摘要',
+      })
+      session.append(
+        'user/message',
+        createUserMessage({
+          source: { kind: 'compact-checkpoint' } as never,
+          content: [{ type: 'text', text: '压缩后的上下文摘要' }],
+        }),
+        {
+          surfaceOp: {
+            op: 'replace',
+            startSeq: shadowed[0],
+            endSeq: shadowed.at(-1)!,
+          },
+          sourceEventSeqs: shadowed,
+        },
+      )
+    })
+  }
+
+  await compact(child)
+
+  // 压缩后系统提示未发生语义漂移，DSH 重建折叠为单一 system/message 应放行。
+  assert.deepEqual(await f.run(child), { kind: 'completed' })
+  const afterCompact = f.wire.at(-1) as { input: WireMessage[] }
+  const systemNodes = afterCompact.input.filter((m) => m.role === 'system')
+  assert.equal(systemNodes.length, 1)
+
+  // 压缩期间若系统提示发生漂移，即使触发了原生重建也必须拦截。
+  await compact(child)
+  const before = f.wire.length
+  const removeDrift = f.ctx.systemPrompt.section({
+    name: 'test:compact-drift',
+    order: 60,
+    text: '压缩期间漂移段落',
+  })
+  assert.equal(((await f.run(child)) as { kind?: string }).kind, 'error')
+  assert.equal(f.wire.length, before)
+  removeDrift()
+
+  // 即使旧记录缺少 prefix.system（如 0.2.x 升级而来），部分压缩保留增量系统节点后重建也应放行。
+  let tailToggle = false
+  f.ctx.systemPrompt.section({
+    name: 'test:tail-delta',
+    order: 55,
+    text: () => (tailToggle ? '尾部增量系统段落' : ''),
+  })
+  tailToggle = true
+  // 先通过重新分叉拿到带增量 system/message 的新侧聊，再清除其存储中的 prefix.system 模拟迁移记录。
+  assert.deepEqual(await f.run(), { kind: 'completed' })
+  const migratedId = await sendFirst(f, await draft(f), '保留尾部系统节点压缩测试')
+  const migratedChild = f.getAgent(migratedId)
+  await migratedChild.whenIdle()
+  const sideTable = f.ctx.storageDomain.get('rong_aio_side')?.table('chats')
+  assert.ok(sideTable)
+  await sideTable.update(migratedId, (current) => {
+    const row = current as Record<string, any>
+    return {
+      ...row,
+      prefix: row.prefix ? { ...row.prefix, system: undefined } : undefined,
+    }
+  })
+  await migratedChild.runMaintenance(async () => {
+    const { session } = migratedChild
+    const events = await session.readEvents()
+    const additionIdx = session.surface.nodes.findIndex(
+      (seq, idx) => idx > 0 && events[seq]?.type === 'system/message',
+    )
+    assert.ok(additionIdx > 1)
+    const shadowed = session.surface.nodes.slice(1, additionIdx)
+    ;(session.append as (type: string, data: unknown) => void)('compaction/summary', {
+      turn: 1,
+      summary: '部分压缩摘要',
+    })
+    session.append(
+      'user/message',
+      createUserMessage({
+        source: { kind: 'compact-checkpoint' } as never,
+        content: [{ type: 'text', text: '部分压缩摘要文本' }],
+      }),
+      {
+        surfaceOp: {
+          op: 'replace',
+          startSeq: shadowed[0],
+          endSeq: shadowed.at(-1)!,
+        },
+        sourceEventSeqs: shadowed,
+      },
+    )
+  })
+  assert.deepEqual(await f.run(migratedChild), { kind: 'completed' })
+  const afterPartial = f.wire.at(-1) as { input: WireMessage[] }
+  assert.equal(afterPartial.input.filter((m) => m.role === 'system').length, 1)
+})
+
+test('PTC 预设下侧聊只读拦截 run_code，跟随模式允许嵌套工具调用并继续拦截子代理/团队工具', async (t) => {
+  const f = await runtime(t, { side: true })
+  let reads = 0
+  let writes = 0
+  let teamCreates = 0
+
+  const makeTool = (name: string, onRun: () => void): ToolDefinition =>
+    defineTool({
+      name,
+      description: name,
+      parameters: {},
+      output: {
+        schema: { type: 'string' },
+        render: (_a: unknown, text: string) => [{ type: 'text', text }],
+      },
+      execute: async () => {
+        onRun()
+        return 'ok'
+      },
+    } as never)
+
+  const bindings = new Map<string, ToolDefinition>([
+    ['read', makeTool('read', () => reads++)],
+    ['write', makeTool('write', () => writes++)],
+    ['team_task_create', makeTool('team_task_create', () => teamCreates++)],
+  ])
+  const innerPipeline = new ToolExecutionPipeline(f.ctx, { get: (name) => bindings.get(name) })
+
+  const runCode = defineTool({
+    name: 'run_code',
+    description: 'PTC entry',
+    parameters: { target: { type: 'string' } },
+    output: {
+      schema: { type: 'string' },
+      render: (_a: unknown, text: string) => [{ type: 'text', text }],
+    },
+    execute: async (args: { target: string }, exec: ToolRunContext) => {
+      const prepared = await innerPipeline.prepare({
+        callId: randomUUID() as ToolCallId,
+        rootCallId: exec.rootCallId,
+        name: args.target,
+        arguments: {},
+        agent: exec.agent,
+        parent: { token: exec.token, host: exec.host },
+        signal: exec.signal,
+      })
+      const outcome =
+        prepared.kind === 'dispatch' ? await innerPipeline.dispatch(prepared.exec) : prepared
+      const result = await innerPipeline.complete(prepared.exec, outcome)
+      if (result.isError) throw new Error(result.error.message)
+      return 'ok'
+    },
+  } as never)
+
+  const ptcRoot: ToolRegistry = {
+    register: () => () => {},
+    include: () => () => {},
+    get: (name) => (name === 'run_code' ? runCode : undefined),
+    getAll: () => [runCode],
+  }
+  const disposeParentRoot = f.agent.ctx.tools.setRoot(ptcRoot)
+
+  assert.deepEqual(await f.run(), { kind: 'completed' })
+  const id = await sendFirst(f, await draft(f), 'PTC 权限测试')
+  const child = f.getAgent(id)
+  await child.whenIdle()
+  assert.equal(child.session.header.origin, 'side')
+  child.ctx.tools.setRoot(ptcRoot)
+
+  const signal = new AbortController().signal
+  const invokeRunCode = (target: string) =>
+    f.ctx.tools.execute({
+      agent: child,
+      signal,
+      calls: [
+        {
+          type: 'tool-call',
+          id: randomUUID() as ToolCallId,
+          name: 'run_code',
+          arguments: JSON.stringify({ target }),
+        },
+      ],
+    })
+
+  // 只读模式拦截 run_code。
+  await invokeRunCode('read')
+  assert.equal(reads, 0)
+
+  // 跟随主会话允许 run_code 及其嵌套 read/write 调用，但仍拦截团队/子代理工具。
+  assert.equal(
+    (
+      await f.request('rong-aio.side', {
+        parent: f.agent.id,
+        action: 'permission',
+        id,
+        permission: 'follow',
+      })
+    ).status,
+    200,
+  )
+  await invokeRunCode('read')
+  await invokeRunCode('write')
+  await invokeRunCode('team_task_create')
+  assert.equal(reads, 1)
+  assert.equal(writes, 1)
+  assert.equal(teamCreates, 0)
+
+  // 主会话回退为不含 run_code 的原生根时，跟随模式也应拒绝 run_code。
+  disposeParentRoot()
+  await invokeRunCode('write')
+  assert.equal(writes, 1)
+})
+
+test('恢复冷侧聊时按 agentPreset 投影（含默认预设回退）挂载原会话预设', async (t) => {
+  const f = await runtime(t, { side: true })
+  await f.ctx.sessionProjections.register(agentPresetProjectionDefinition)
+
+  const mounted: string[] = []
+  let activeParentPreset: string | undefined = 'standard'
+  ;(f.ctx as unknown as { provide(name: string, impl: unknown): void }).provide('agentPresets', {
+    defaultId: 'ptc',
+    composedPreset: () => activeParentPreset,
+    composeFrom: () => activeParentPreset,
+    resolve: async (id?: string) => ({ id: id ?? 'ptc' }),
+    mount: async (_scoped: unknown, id?: string) => {
+      const resolved = id ?? 'ptc'
+      mounted.push(resolved)
+      return { id: resolved }
+    },
+  })
+
+  assert.deepEqual(await f.run(), { kind: 'completed' })
+
+  // 场景 1：日志中通过 agent-preset/selected 记录的预设优先于创建头 header.agentPreset。
+  const firstId = await sendFirst(f, await draft(f), '投影预设恢复')
+  const firstChild = f.getAgent(firstId)
+  await firstChild.whenIdle()
+  assert.equal(firstChild.session.header.agentPreset, 'standard')
+  await firstChild.runMaintenance(async () => {
+    ;(firstChild.session.append as (type: string, data: unknown) => void)('agent-preset/selected', {
+      agentPreset: 'ptc',
+    })
+  })
+  await f.ctx.sessions.flush(firstChild.session)
+
+  // 场景 2：旧日志无 agentPreset 记录时，回退挂载当前默认预设。
+  activeParentPreset = undefined
+  const secondId = await sendFirst(f, await draft(f), '无预设旧侧聊恢复')
+  const secondChild = f.getAgent(secondId)
+  await secondChild.whenIdle()
+  assert.equal(secondChild.session.header.agentPreset, undefined)
+  await f.ctx.sessions.flush(secondChild.session)
+
+  // 重载侧聊插件以释放内存句柄，随后重新打开两条冷侧聊。
+  await f.enable('rong-aio-side', false)
+  await f.enable('rong-aio-side', true)
+
+  assert.equal(
+    (await f.request('rong-aio.side', { parent: f.agent.id, action: 'open', id: firstId })).status,
+    200,
+  )
+  assert.equal(
+    (await f.request('rong-aio.side', { parent: f.agent.id, action: 'open', id: secondId })).status,
+    200,
+  )
+  assert.deepEqual(mounted, ['ptc', 'ptc'])
 })

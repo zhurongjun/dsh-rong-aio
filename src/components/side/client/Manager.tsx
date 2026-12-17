@@ -9,7 +9,7 @@ import {
   IconBranchOutlineRegular,
   IconPlusOutlineRegular,
   IconTrashOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
 import { errorMessage } from '../../../shared/error.ts'
 import type { SideRow } from '../shared/protocol.ts'

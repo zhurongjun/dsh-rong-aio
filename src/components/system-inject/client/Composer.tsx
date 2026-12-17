@@ -7,8 +7,8 @@ import {
   IconWarningOutlineRegular,
   IconChevronDownOutlineRegular,
   IconCheckOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useComposerToastAnchor } from '../../../client/anchored-popover.ts'
 import { stateLabel, type InjectState } from '../shared/state.ts'
 import { Settings } from './Settings.tsx'

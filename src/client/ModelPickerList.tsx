@@ -4,7 +4,7 @@ import {
   IconCheckOutlineRegular,
   IconChevronLeftOutlineRegular,
   IconSearchOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { resolveProviderIconId } from '../shared/provider-icon.ts'
 import { ProviderIcon } from './providers/ProviderIcon.tsx'
 import { scrollNearest } from './store.ts'

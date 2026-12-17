@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, open, readFile } from 'node:fs/promises'
+import { access, mkdir, open, readdir, readFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -22,16 +22,53 @@ function launch(program: string, args: string[], options: SpawnOptions = {}) {
   return { child, done }
 }
 
-async function firstExisting(candidates: Array<string | undefined>): Promise<string | undefined> {
+async function existingBrowsers(candidates: Array<string | undefined>): Promise<string[]> {
+  const found: string[] = []
+  const seen = new Set<string>()
   for (const candidate of candidates) {
-    if (!candidate) continue
-    const found = await access(candidate).then(
+    if (!candidate || seen.has(candidate)) continue
+    seen.add(candidate)
+    const ok = await access(candidate).then(
       () => true,
       () => false,
     )
-    if (found) return candidate
+    if (ok) found.push(candidate)
   }
-  return undefined
+  return found
+}
+
+async function discoverPlaywrightChromium(): Promise<string[]> {
+  const localAppData = process.env.LOCALAPPDATA
+  if (!localAppData) return []
+  const root = join(localAppData, 'ms-playwright')
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
+  return entries
+    .filter((entry) => entry.isDirectory() && /^chromium-\d+$/.test(entry.name))
+    .sort(
+      (a, b) => Number(b.name.slice('chromium-'.length)) - Number(a.name.slice('chromium-'.length)),
+    )
+    .map((entry) => join(root, entry.name, 'chrome-win64', 'chrome.exe'))
+}
+
+async function waitForCdpPort(
+  browser: ReturnType<typeof launch>,
+  profile: string,
+): Promise<number> {
+  let port = 0
+  for (let i = 0; i < 100 && !port; i++) {
+    await Promise.race([
+      sleep(100),
+      browser.done.then(() => {
+        throw new Error('Browser exited before CDP was ready')
+      }),
+    ])
+    port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(
+      (s) => Number(s.split('\n')[0]),
+      () => 0,
+    )
+  }
+  if (!port) throw new Error('Browser did not publish a CDP port')
+  return port
 }
 
 async function terminate(child: ChildProcess): Promise<void> {
@@ -42,7 +79,6 @@ async function terminate(child: ChildProcess): Promise<void> {
 export async function runBombadil(
   origin: string,
   directory: string,
-  fixtureRoot: string,
   signals: { testSignal: AbortSignal; stopSignal: AbortSignal },
 ): Promise<void> {
   const win = process.platform === 'win32'
@@ -113,7 +149,7 @@ export async function runBombadil(
               '/usr/bin/chromium',
               '/usr/bin/chromium-browser',
             ]
-      const candidate = await firstExisting(candidates)
+      const [candidate] = await existingBrowsers(candidates)
       if (candidate) env = { ...process.env, CHROME: candidate }
     }
     await testBrowser(
@@ -124,51 +160,55 @@ export async function runBombadil(
     return
   }
 
-  const chrome = await firstExisting([
-    process.env.CHROME_PATH,
-    ...['PROGRAMFILES(X86)', 'PROGRAMFILES', 'LOCALAPPDATA'].flatMap((key) =>
-      ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'].map((p) =>
-        join(process.env[key] ?? '', p),
-      ),
-    ),
-  ])
-  if (!chrome) throw new Error('Set CHROME_PATH to a Chromium browser')
+  const envRoots = ['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA']
+  const candidates = process.env.CHROME_PATH
+    ? await existingBrowsers([process.env.CHROME_PATH])
+    : await existingBrowsers([
+        ...envRoots.map((key) =>
+          join(process.env[key] ?? '', 'Google/Chrome/Application/chrome.exe'),
+        ),
+        ...(await discoverPlaywrightChromium()),
+        ...envRoots.map((key) =>
+          join(process.env[key] ?? '', 'Microsoft/Edge/Application/msedge.exe'),
+        ),
+      ])
+  if (!candidates.length) throw new Error('Set CHROME_PATH to a Chromium browser')
 
-  const profile = resolve(fixtureRoot, 'browser-profile')
-  await mkdir(profile)
-  const browser = launch(
-    chrome,
-    [
-      '--headless=new',
-      '--disable-gpu',
-      '--disable-extensions',
-      '--no-first-run',
-      '--window-size=1024,768',
-      '--force-device-scale-factor=1',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + profile,
-      'about:blank',
-    ],
-    { stdio: 'ignore' },
-  )
+  let browser: ReturnType<typeof launch> | undefined
+  let port = 0
+  let launchError: unknown
+  for (let index = 0; index < candidates.length; index++) {
+    const profile = resolve(directory, `browser-profile-${index}`)
+    await mkdir(profile, { recursive: true })
+    const attempt = launch(
+      candidates[index],
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--disable-extensions',
+        '--no-first-run',
+        '--window-size=1024,768',
+        '--force-device-scale-factor=1',
+        '--remote-debugging-port=0',
+        '--user-data-dir=' + profile,
+        'about:blank',
+      ],
+      { stdio: 'ignore' },
+    )
+    try {
+      port = await waitForCdpPort(attempt, profile)
+      browser = attempt
+      break
+    } catch (error) {
+      launchError = error
+      attempt.child.kill()
+      await Promise.allSettled([attempt.done])
+    }
+  }
+  if (!browser || !port) throw launchError ?? new Error('Browser did not publish a CDP port')
 
   let relay: ReturnType<typeof launch> | undefined
   try {
-    let port = 0
-    for (let i = 0; i < 100 && !port; i++) {
-      await Promise.race([
-        sleep(100),
-        browser.done.then(() => {
-          throw new Error('Browser exited before CDP was ready')
-        }),
-      ])
-      port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(
-        (s) => Number(s.split('\n')[0]),
-        () => 0,
-      )
-    }
-    if (!port) throw new Error('Browser did not publish a CDP port')
-
     relay = launch('wsl.exe', ['--exec', 'python3', 'tests/ui/wsl-cdp.py', String(port)], {
       stdio: ['pipe', 'pipe', 'inherit'],
     })

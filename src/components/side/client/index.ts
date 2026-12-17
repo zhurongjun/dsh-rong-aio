@@ -4,7 +4,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { Button, IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
+import { Button, IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -73,6 +74,7 @@ export const inject = [
   'sessions',
   'uiConversation',
   'uiSession',
+  'uiSession.sessionStatus',
   'uiWorkspace',
   'commandUi',
   'locale',
@@ -168,7 +170,8 @@ export function apply(ctx: Context) {
       { name: 'conversation.session.header.utilities', id, order: -1 },
       (props) => {
         const subagent = props.useSession((s) => s.subagent !== null)
-        if (subagent || isSideSession(props.sessionId)) return null
+        const nativeSide = props.useSessions((s) => s.byId[props.sessionId]?.origin === 'side')
+        if (subagent || nativeSide || isSideSession(props.sessionId)) return null
         return createElement(Manager, { key: props.sessionId, tabs, source: props.sessionId })
       },
     ),

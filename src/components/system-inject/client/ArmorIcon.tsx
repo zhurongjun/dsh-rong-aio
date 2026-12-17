@@ -1,4 +1,4 @@
-import { IconShieldOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconShieldOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export function ArmorIcon({ active, size = 14 }: { active: boolean; size?: number }) {
   if (!active) return <IconShieldOutlineRegular size={size} />

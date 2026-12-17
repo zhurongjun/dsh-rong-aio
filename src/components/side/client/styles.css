@@ -53,7 +53,7 @@
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   box-sizing: border-box;
   width: 100%;
-  max-width: min(calc(100% - 16px), 952px);
+  max-width: min(calc(100% - 16px), 912px);
   margin-inline: auto;
   padding-top: 8px;
   display: flex;
@@ -98,18 +98,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 8px 6px;
+  padding: 4px 8px 8px;
 }
 
 .rong-side-draft-actions .rong-side-send {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   margin-inline-start: auto;
   border-radius: 50%;
   background: var(--dsw-alias-button-info-fill);
   color: var(--dsw-alias-label-on-color);
-  transform: translateY(-2px);
 }
 
 .rong-side-draft-actions .rong-side-send:hover:not(:disabled) {

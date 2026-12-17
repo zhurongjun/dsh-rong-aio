@@ -5,7 +5,7 @@ import {
   IconSearchOutlineRegular,
   IconTrashOutlineRegular,
   Input,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { matchesQueryWords } from '../../../shared/model-search.ts'
 import type { CatalogRoute, Route } from '../shared/protocol.ts'
 import { WhitelistModelPicker } from './WhitelistModelPicker.tsx'

@@ -5,10 +5,10 @@ import {
   MenuSurface,
   Toast,
   IconWarningOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
 import type {} from '@deepseek-ai/dsh-agent-team/remote'
 import { useStore, type StoreApi } from 'zustand'
@@ -39,9 +39,11 @@ export function ModelSelectorSlot(
 
   const command = useStore(props.teamCommands, (state) => state.capability?.setEnabled)
   const addressedChild = props.useSession((snapshot) => snapshot.subagent !== null)
-  const listedChild = props.useSessions(
-    (state) => state.byId[props.sessionId]?.origin === 'subagent',
-  )
+  const listedChild = props.useSessions((state) => {
+    const origin = state.byId[props.sessionId]?.origin
+    return origin === 'subagent' || origin === 'side'
+  })
+  const sideChild = props.sessionId.startsWith('rong-side-')
   const team = props.useProjection('agentTeam')
   const model = props.useProjection('modelSelection')
 
@@ -54,7 +56,7 @@ export function ModelSelectorSlot(
     <ModelSelector
       {...props}
       team={
-        command && team && !addressedChild && !listedChild
+        command && team && !addressedChild && !listedChild && !sideChild
           ? {
               enabled: team.enabled,
               ready: model !== undefined,

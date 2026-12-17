@@ -19,7 +19,7 @@ const modules = {
   react: React,
   'react-dom': ReactDOM,
   'react/jsx-runtime': jsxRuntime,
-  '@deepseek-ai/dsh-client-ui-primitives': primitives,
+  '@deepseek-ai/dsh-client-ui-primitives/client': primitives,
 }
 const slots = new Map()
 const directories = new Map()
@@ -171,8 +171,9 @@ async function start() {
         callback({ binding: { session: { getSnapshot: () => ({ openState: 'open' }) } } }),
       scope: () => undefined,
       list: { getSnapshot: () => ({ ids: [], byId: {} }) },
-      retain: (sessionId) => ({
+      retain: (sessionId, options) => ({
         sessionId,
+        facets: options?.facets,
         ready: new Promise((resolve) => setTimeout(resolve, 160)),
         release() {},
       }),
@@ -391,6 +392,8 @@ async function start() {
                   useShortcuts={(select) => select([])}
                   useEntryPins={(select) => select([])}
                   useEntryActions={(select) => select(false)}
+                  setPinned={() => {}}
+                  t={(key) => key}
                   renderSlot={(_name, _props, options) => options.fallback}
                   renderSlotChain={(_name, _props, options) => options.fallback}
                 />
@@ -442,7 +445,9 @@ async function start() {
                       data-content-phase="active"
                     >
                       <div className={conversation.scrollBody}>
-                        <output aria-label="当前侧聊">{session.sessionId}</output>
+                        <output aria-label="当前侧聊">
+                          {session.facets?.conversation ? session.sessionId : ''}
+                        </output>
                         <div className={conversation.composerSeat}>
                           <div className={inputBar.root}>
                             <div className={inputBar.card}>

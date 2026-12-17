@@ -1,6 +1,6 @@
 {
   "name": "dsh-rong-aio-system-inject",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "文件破甲词库、新会话显式授权、冻结快照与精确模型护栏。",
   "private": true,
   "type": "module",
@@ -18,6 +18,7 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-session",

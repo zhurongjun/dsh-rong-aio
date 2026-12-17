@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Button, Modal, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
 import type { SessionView } from '../shared/protocol.ts'
 import { SOURCE_LABELS } from '../shared/state.ts'

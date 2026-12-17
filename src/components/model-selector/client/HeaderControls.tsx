@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
 import { SPEED_LABELS } from '../shared/speed.ts'
 import { FastIcon } from './SelectorIcons.tsx'

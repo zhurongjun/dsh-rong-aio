@@ -10,7 +10,7 @@ import {
   IconChevronsUpDownOutlineRegular,
   IconSearchOutlineRegular,
   IconRefreshOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { buildSessionTree, collectExpandableIds, type SessionNode } from '../shared/tree.ts'
 import { SessionGroups } from './SessionGroups.tsx'
 import { SessionActions, DeleteConfirmation, type SessionActionHandler } from './SessionActions.tsx'
@@ -58,6 +58,7 @@ function BatchToolbar({
         label={chosen.length ? '已选 ' + chosen.length + ' 项' : '全选'}
         disabled={busy || !selectable.length}
         checked={selectable.length > 0 && chosen.length === selectable.length}
+        indeterminate={chosen.length > 0 && chosen.length < selectable.length}
         onChange={(checked) => selection.select(selectable, checked)}
       />
       <div className="rong-session-toolbar-right">

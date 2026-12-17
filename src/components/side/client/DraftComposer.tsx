@@ -3,7 +3,7 @@ import {
   Button,
   InlineEditor,
   IconLoadingOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PermissionControl } from './PermissionControl.tsx'
 import type { SideClient } from './store.ts'
 

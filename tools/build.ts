@@ -3,6 +3,7 @@ import ReactCompilerPlugin from 'babel-plugin-react-compiler'
 import { build, transform } from 'esbuild'
 import type { BuildOptions, Plugin } from 'esbuild'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { PROVIDER_ICON_IDS } from '../src/shared/provider-icon.ts'
 import { loadWorkspaceManifests } from './manifest.ts'
@@ -105,10 +106,18 @@ function createProviderIconsPlugin(serializedIcons: string): Plugin {
   }
 }
 
+const require = createRequire(import.meta.url)
+const reactCompilerRuntimePath = require.resolve('react/compiler-runtime')
+
 function createReactCompilerPlugin(sourceRoot: string): Plugin {
   return {
     name: 'react-compiler',
     setup(pluginBuild) {
+      // DSH's client module table provides `react`, not `react/compiler-runtime`.
+      // Bundle React 19's official thin shim so compiled components call `require("react")` directly.
+      pluginBuild.onResolve({ filter: /^react\/compiler-runtime$/ }, () => ({
+        path: reactCompilerRuntimePath,
+      }))
       pluginBuild.onLoad({ filter: /\.[jt]sx$/ }, async (args) => {
         if (!args.path.startsWith(sourceRoot)) return undefined
         const raw = await readFile(args.path, 'utf8')
@@ -120,7 +129,7 @@ function createReactCompilerPlugin(sourceRoot: string): Plugin {
         })
         const compiled = await transformAsync(stripped.code, {
           filename: args.path,
-          plugins: [[ReactCompilerPlugin, { target: '18', panicThreshold: 'all_errors' }]],
+          plugins: [[ReactCompilerPlugin, { target: '19', panicThreshold: 'all_errors' }]],
           parserOpts: { plugins: ['jsx'] },
           sourceMaps: false,
           configFile: false,

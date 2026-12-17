@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type {} from '@deepseek-ai/dsh-agent-team'
 import type {} from '@deepseek-ai/dsh-commands'
 import {
@@ -11,7 +12,8 @@ import {
   type SessionId,
   type SessionStore,
 } from '@deepseek-ai/dsh-session'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
+import { readObservedEvents } from '../../../host/dsh-adapter.ts'
 import type { Permission } from '../shared/protocol.ts'
 
 const TRAILING_UNCOMMITTED = new Set([
@@ -80,7 +82,7 @@ export function sideAgents(ctx: Context, permissionOf: (id: string) => Permissio
       throw new Error('主会话已更换，请重新打开侧聊')
     }
 
-    const events = cut.events
+    const events = await readObservedEvents(cut)
     const lastHeaderSeq = lastRequestHeaderSeq(events)
     const boundary = forkBoundary(events, lastHeaderSeq)
     const seed = boundary !== undefined ? buildForkSeed(events, boundary) : []
@@ -100,6 +102,7 @@ export function sideAgents(ctx: Context, permissionOf: (id: string) => Permissio
       agentOptions: fallback,
       meta: {
         cwd: parent.session.header.cwd,
+        origin: 'side',
         agentPreset,
         isSeeded: true,
         ...(lastHeaderSeq !== undefined && { parentSession: parent.id }),
@@ -121,18 +124,28 @@ export function sideAgents(ctx: Context, permissionOf: (id: string) => Permissio
     const active = ctx.agents.get(id)
     if (active) return active
 
-    const stat = await ctx.sessionPersistence.stat(id)
-    if (!stat) throw new Error('找不到侧聊日志')
+    let recordedPreset: string | undefined
+    try {
+      using cut = await ctx.sessionQuery.observeSession(id)
+      recordedPreset = cut.projections?.values.agentPreset ?? cut.header.agentPreset ?? undefined
+    } catch (error) {
+      if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+        throw new Error('找不到侧聊日志', { cause: error })
+      }
+      throw error
+    }
+
+    const presets = ctx.get('agentPresets')
+    if (recordedPreset && !presets) throw new Error('恢复侧聊需要原会话的 Agent 预设服务')
+    const targetPreset =
+      recordedPreset ?? (presets?.defaultId ? (await presets.resolve(undefined)).id : undefined)
 
     const handle = await ctx.agents.resume({
       resumeSessionId: id,
+      agentOptions: ctx.agentDefaultModel.currentSelection(),
       setup: async (scoped) => {
         configure(scoped)
-        if (stat.header.agentPreset) {
-          const presets = ctx.get('agentPresets')
-          if (!presets) throw new Error('恢复侧聊需要原会话的 Agent 预设服务')
-          await presets.mount(scoped, stat.header.agentPreset)
-        }
+        if (targetPreset && presets) await presets.mount(scoped, targetPreset)
       },
     })
 

@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
-import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createStore } from 'zustand/vanilla'
@@ -100,7 +101,6 @@ export class SideClient {
     readonly close: () => void,
     readonly key: string,
     private readonly addressId: string | undefined,
-    private readonly legacyTab: boolean,
   ) {}
 
   setFloating(floating: boolean) {
@@ -150,10 +150,7 @@ export class SideClient {
       this.parent = fork.parent
 
       const addressId = this.addressId
-      let row = rows.find((r) => (addressId ? r.id === addressId : r.tabKey === this.key))
-      if (!row && this.legacyTab) {
-        row = rows.find((r) => r.id === sessionStorage.getItem('rong-side:last:' + fork.parent))
-      }
+      const row = rows.find((r) => (addressId ? r.id === addressId : r.tabKey === this.key))
 
       if (row) {
         this.patch({
@@ -186,7 +183,11 @@ export class SideClient {
     if (!this.sessions.list.getSnapshot().byId[id as SessionId]) await this.sessions.refresh()
     signal.throwIfAborted()
 
-    const ref = this.sessions.retain(id as SessionId, { source: 'rongSide' })
+    const ref = this.sessions.retain(id as SessionId, {
+      source: 'rongSide',
+      facets: { conversation: true },
+      signal,
+    })
     const release = () => ref.release()
     signal.addEventListener('abort', release, { once: true })
 

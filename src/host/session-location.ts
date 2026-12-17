@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import { symbols, type Context } from '@deepseek-ai/cordis'
 import { findActiveEntries } from './dsh-adapter.ts'
 
 function encodeChar(char: string): string {
@@ -43,12 +43,19 @@ export function sessionDirectory(root: string, meta: { id: string; cwd?: string 
 }
 
 export function sessionRoot(ctx: Context): string {
-  const backend = Reflect.get(ctx, 'sessionPersistence') as { name?: string } | undefined
-  if (backend?.name !== 'session-persistence-jsonl')
-    throw new Error('此操作需要原生 JSONL 会话存储')
-
+  const raw = Reflect.get(ctx, 'sessionPersistence') as object | undefined
+  const backend = raw ? (Reflect.get(raw, symbols.original) ?? raw) : undefined
   const entries = findActiveEntries(ctx, '@deepseek-ai/dsh-session-persistence-jsonl')
+  if (!entries.length) throw new Error('此操作需要原生 JSONL 会话存储')
   if (entries.length !== 1) throw new Error('无法唯一定位活动会话存储，请检查 JSONL 后端配置')
+
+  const ctor = (
+    entries[0].moduleNamespace as
+      { JsonlSessionPersistence?: abstract new (...args: never) => object } | undefined
+  )?.JsonlSessionPersistence
+  if (!backend || !ctor || !(backend instanceof ctor)) {
+    throw new Error('此操作需要原生 JSONL 会话存储')
+  }
 
   const config: unknown = entries[0].fiber?.effectiveConfig
   const root =

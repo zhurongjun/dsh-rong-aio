@@ -1,8 +1,8 @@
 import type {
   ModelCatalogModel,
   ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import { matchesQueryWords } from '../../../shared/model-search.ts'
 
 export function effortsOf(model: ModelCatalogModel | undefined) {

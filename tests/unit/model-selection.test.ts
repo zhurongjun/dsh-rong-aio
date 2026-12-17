@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type {
   ModelCatalogModel,
   ModelProviderGroup,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
   buildModelCatalog,
   defaultEffortOf,

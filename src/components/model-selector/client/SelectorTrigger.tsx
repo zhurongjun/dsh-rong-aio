@@ -3,8 +3,8 @@ import { useStore } from 'zustand'
 import {
   IconDataOutlineRegular,
   IconChevronDownOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { ProviderIcon } from '../../../client/providers/ProviderIcon.tsx'
 import type { ProviderIconId } from '../../../shared/provider-icon.ts'
 import { FastIcon } from './SelectorIcons.tsx'

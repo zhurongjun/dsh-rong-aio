@@ -5,7 +5,7 @@ import {
   MenuSurface,
   useDismissOnOutsidePointer,
   useModalLayer,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createAnchoredPopover } from '../../../client/anchored-popover.ts'
 import {
   handlePickerKeyDown,
@@ -23,7 +23,7 @@ export function WhitelistModelPicker({
   onClose,
   onSelect,
 }: {
-  anchor: RefObject<HTMLButtonElement>
+  anchor: RefObject<HTMLButtonElement | null>
   routes: CatalogRoute[]
   whitelist: Route[]
   disabled: boolean

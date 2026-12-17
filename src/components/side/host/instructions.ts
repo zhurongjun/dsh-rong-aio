@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
+import { readObservedEvents } from '../../../host/dsh-adapter.ts'
 import { isSideSession } from '../shared/protocol.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -73,7 +74,7 @@ export function installSideInstructions(
     if (!parent) throw new Error('无法定位侧聊的主会话，无法建立历史边界')
     using cut = await ctx.sessionQuery.observeSession(agent.id, { projectionMode: 'none', signal })
     let hasPolicy = false
-    const events = cut.events
+    const events = await readObservedEvents(cut)
     for (let i = cut.inheritedEventCount; i < events.length; i++) {
       const event = events[i]
       if (event.type !== 'user/message') continue

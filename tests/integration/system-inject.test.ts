@@ -225,8 +225,8 @@ test('安装包启停、Fast 与破甲首轮冻结正文，子会话继承与重
   assert.equal(wire[0].service_tier, 'fast')
   assert.deepEqual(wire[0].input, calls[0].messages)
   const firstMessages = calls[0].messages as Array<{ content: Array<{ text: string }> }>
-  assert.ok(firstMessages[0].content[0].text.startsWith(prompt.body))
-  assert.match(firstMessages[0].content[0].text, /DeepSeek Harness/)
+  assert.equal(firstMessages[0].content[0].text, prompt.body.trim())
+  assert.ok(firstMessages[0].content.some((part) => /DeepSeek Harness/.test(part.text)))
   assert.equal((await f.injectView({ sessionId: agent.id })).session.resolved.editable, false)
 
   await f.put({ ...prompt, body: '模板已修改' })
@@ -247,7 +247,7 @@ test('安装包启停、Fast 与破甲首轮冻结正文，子会话继承与重
   assert.equal(calls.length, 2)
   assert.equal(wire[1].service_tier, 'default')
   const childMessages = calls[1].messages as Array<{ content: Array<{ text: string }> }>
-  assert.ok(childMessages[0].content[0].text.startsWith(prompt.body))
+  assert.equal(childMessages[0].content[0].text, prompt.body.trim())
 
   await enable('rong-aio-model-selector', false)
   assert.deepEqual(clients(), [
@@ -275,8 +275,19 @@ test('安装包启停、Fast 与破甲首轮冻结正文，子会话继承与重
     model: 'denied',
   })
   assert.deepEqual(await run(), { kind: 'completed' })
-  const uninjectedMessages = calls.at(-1)?.messages as Array<{ content: Array<{ text: string }> }>
-  assert.ok(!uninjectedMessages[0].content[0].text.includes(prompt.body))
+  const uninjectedMessages = calls.at(-1)?.messages as Array<{
+    role: string
+    source?: { sections?: Array<{ name: string; state?: string }> }
+    content: Array<{ text: string }>
+  }>
+  const retiredSystem = uninjectedMessages.filter((m) => m.role === 'system').at(-1)
+  assert.ok(retiredSystem)
+  assert.ok(
+    retiredSystem.source?.sections?.some(
+      (section) => section.name === 'rong-aio:system-inject' && section.state === 'retired',
+    ),
+  )
+  assert.ok(!retiredSystem.content.some((part) => part.text.includes(prompt.body.trim())))
 
   await enable('rong-aio-system-inject', true)
   assert.deepEqual(clients(), [
@@ -286,8 +297,12 @@ test('安装包启停、Fast 与破甲首轮冻结正文，子会话继承与重
   ])
   await ctx.sessionController.selectModel({ sessionId: agent.id, ...route })
   assert.deepEqual(await run(), { kind: 'completed' })
-  const reinjectedMessages = calls.at(-1)?.messages as Array<{ content: Array<{ text: string }> }>
-  assert.ok(reinjectedMessages[0].content[0].text.startsWith(prompt.body))
+  const reinjectedMessages = calls.at(-1)?.messages as Array<{
+    role: string
+    content: Array<{ text: string }>
+  }>
+  const reactivatedSystem = reinjectedMessages.filter((m) => m.role === 'system').at(-1)
+  assert.equal(reactivatedSystem?.content[0]?.text, prompt.body.trim())
 })
 
 test('重载丢弃未发送选词；首次关闭状态发送后会话保持只读', async (t) => {
@@ -305,7 +320,7 @@ test('重载丢弃未发送选词；首次关闭状态发送后会话保持只�
 
   assert.deepEqual(await f.run(), { kind: 'completed' })
   const msgs = f.calls[0].messages as Array<{ content: Array<{ text: string }> }>
-  assert.ok(!msgs[0].content[0].text.includes(f.prompt.body))
+  assert.ok(!msgs[0].content.some((part) => part.text.includes(f.prompt.body.trim())))
   assert.equal((await select()).status, 409)
   assert.equal((await f.injectView(session)).session.resolved.editable, false)
 })

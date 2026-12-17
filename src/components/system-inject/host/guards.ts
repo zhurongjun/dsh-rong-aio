@@ -4,9 +4,11 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
-import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { readObservedEvents } from '../../../host/dsh-adapter.ts'
+import { effectiveSystemText } from '../../../host/system-messages.ts'
 import { INJECT_SELECTION_ERROR, type Route } from '../shared/protocol.ts'
 import type { Controller } from './controller.ts'
 
@@ -21,15 +23,15 @@ export function selectionError(sessionId: string, noticeId: number, message: str
 }
 
 export async function hasRequestHistory(ctx: Context, id: string): Promise<boolean> {
-  const read = (session: Session) =>
-    session
-      .snapshotEvents()
-      .some((event) =>
-        ['turn/start', 'user/message', 'assistant/message', 'request/header'].includes(event.type),
-      )
+  const hasHistory = (events: readonly { type: string }[]) =>
+    events.some((event) =>
+      ['turn/start', 'user/message', 'assistant/message', 'request/header'].includes(event.type),
+    )
 
   const session = ctx.sessions.get(id as SessionId)
-  return session ? read(session) : ctx.sessionQuery.inspectSession(id as SessionId, read)
+  if (session) return hasHistory(await session.readEvents())
+  using cut = await ctx.sessionQuery.observeSession(id as SessionId, { projectionMode: 'none' })
+  return hasHistory(await readObservedEvents(cut))
 }
 
 export async function currentModel(ctx: Context, id: string): Promise<Route | undefined> {
@@ -78,14 +80,7 @@ export function installSelectionGuard(
 }
 
 function systemText(options: GenerateOptions): string {
-  if (options.system !== undefined) return options.system
-  const first = options.messages[0]
-  return first?.role === 'system'
-    ? first.content
-        .filter((part) => part.type === 'text')
-        .map((part) => part.text)
-        .join('')
-    : ''
+  return options.system ?? effectiveSystemText(options.messages)
 }
 
 export async function guardRequest(
@@ -98,13 +93,14 @@ export async function guardRequest(
   try {
     const body = controller.body(id)
     const text = systemText(options)
+    const trimmed = body.trim()
 
     if (
       options.purpose === 'session-title' &&
-      (!body ||
-        (!text.includes(body) &&
+      (!trimmed ||
+        (!text.includes(trimmed) &&
           !options.messages.some((item) =>
-            item.content.some((part) => part.type === 'text' && part.text.includes(body)),
+            item.content.some((part) => part.type === 'text' && part.text.includes(trimmed)),
           )))
     ) {
       return

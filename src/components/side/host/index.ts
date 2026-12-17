@@ -18,7 +18,6 @@ import {
   type SideDraftInfo,
   type SideHistory,
 } from '../shared/protocol.ts'
-import { restoreLegacyContext } from './context.ts'
 import { installSideInstructions } from './instructions.ts'
 import { installPermissions } from './permissions.ts'
 import { forkPrefix, prefixSchema, protectPrefix } from './prefix.ts'
@@ -63,7 +62,6 @@ export async function apply(ctx: Context) {
   const agents = sideAgents(ctx, (id) => chats.get(id)?.permission)
   const sync = installPermissions(ctx, (id) => chats.get(id))
 
-  restoreLegacyContext(ctx)
   installSideInstructions(ctx, (id) => chats.get(id)?.parent)
   protectPrefix(
     ctx,
@@ -91,8 +89,14 @@ export async function apply(ctx: Context) {
   async function resolveParent(id: string) {
     if (!id || isSideSession(id)) throw new Error('请从主会话进入侧聊')
     const result = await ctx.sessionController.resolveAgent(id as SessionId)
-    if (!('agent' in result) || !result.agent || result.agent.session.header.origin === 'subagent')
+    if (
+      !('agent' in result) ||
+      !result.agent ||
+      result.agent.session.header.origin === 'subagent' ||
+      result.agent.session.header.origin === 'side'
+    ) {
       throw new Error('无法打开所属的主会话')
+    }
     return result.agent
   }
 
@@ -106,7 +110,7 @@ export async function apply(ctx: Context) {
         continue
       }
       using cut = await ctx.sessionQuery.observeSession(id as SessionId, { projectionMode: 'none' })
-      if (cut.header.origin === 'subagent') {
+      if (cut.header.origin === 'subagent' || cut.header.origin === 'side') {
         id = cut.header.parentSession
         continue
       }
@@ -203,7 +207,7 @@ export async function apply(ctx: Context) {
     if (
       agent?.status === 'running' ||
       agent?.inbox.nextTurn.length ||
-      agent?.inbox.nextStep.some((m) => m.source.kind !== 'rong-side-context') ||
+      agent?.inbox.nextStep.length ||
       approvals.get(id)?.size
     ) {
       throw new Error('请先停止侧聊或清空排队消息，再删除记录')

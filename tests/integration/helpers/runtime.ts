@@ -11,12 +11,14 @@ import Commands from '@deepseek-ai/dsh-commands'
 import { LlmAdapter, LlmRuntime, ReasoningEffortId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import PermissionPresets from '@deepseek-ai/dsh-permission-presets'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import { SessionStore, type SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { PersistedSessionDataService } from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import { executeToolBatch, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import Approval from '@deepseek-ai/dsh-user-approval'
 import { WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
 import { prepareBundle } from './bundle.ts'
@@ -102,6 +104,7 @@ export async function runtime(
   }
 
   for (const plugin of [
+    PersistedSessionDataService,
     SessionProjectionRegistry,
     SessionStore,
     AgentRegistry,
@@ -114,16 +117,7 @@ export async function runtime(
     await ctx.plugin(plugin as Parameters<Context['plugin']>[0], {})
   }
 
-  ctx.tools.setExecutor({
-    describe: (tools) => ({
-      schemas: tools.map(({ name, description, parameters }) => ({
-        name,
-        description,
-        parameters,
-      })),
-    }),
-    execute: (input) => executeToolBatch(input, new ToolExecutionPipeline(ctx), () => 1),
-  })
+  ctx.tools.setRoot(new NativeToolRegistry())
 
   ctx.llm.registerAdapter(['fixture', 'openai', 'anthropic'], new Adapter())
   ctx.llm.registerConfigurableProviders(
@@ -207,16 +201,18 @@ export async function runtime(
   })
 
   const openedDirectories: string[] = []
+  provideStub(ctx, 'desktopFiles', {
+    canOpen: () => true,
+    async open({ path }: { path: string }) {
+      openedDirectories.push(path)
+      return { opened: true }
+    },
+  })
   ctx.plugin({
     name: 'session-controller-stub',
     inject: ['agents'],
     apply(controllerCtx) {
       provideStub(controllerCtx, 'sessionController', {
-        canOpenWorkspacePath: () => true,
-        async openWorkspacePath({ path }: { path: string }) {
-          openedDirectories.push(path)
-          return { opened: true }
-        },
         async selectModel(selection: {
           sessionId: string
           provider: string
@@ -252,7 +248,7 @@ export async function runtime(
     },
   })
 
-  new HostConnectionService(ctx, [], {} as never)
+  new HostConnectionService(ctx, [])
   const http = ctx.connection.createSharedFetchHandler('/api')
 
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -331,7 +327,7 @@ export async function runtime(
       createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }),
     )
     await target.whenIdle()
-    return (target.session.snapshotEvents().at(-1)?.data as { reason?: unknown } | undefined)
+    return ((await target.session.readEvents()).at(-1)?.data as { reason?: unknown } | undefined)
       ?.reason
   }
 

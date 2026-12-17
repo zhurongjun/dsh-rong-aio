@@ -1,6 +1,6 @@
 {
   "name": "dsh-rong-aio-model-selector",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "模型、推理强度、Fast 速度与 Agent Team 选择器。",
   "private": true,
   "type": "module",
@@ -18,6 +18,8 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-session"

@@ -5,7 +5,7 @@ import {
   IconFolderCloseRegular,
   IconFolderOpenRegular,
   IconTriangleRightFillRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionNode } from '../shared/tree.ts'
 import type { SessionActionHandler } from './SessionActions.tsx'
 import { SessionItem, type MenuTarget } from './SessionItem.tsx'
@@ -25,19 +25,14 @@ function WorkspaceCheckbox({ members, selection, busy }: GroupSelectionProps) {
     return selectable.some((node) => ids.has(node.row.id) !== first) ? 'mixed' : first
   })
   const label = `全选工作区「${members[0].row.workspace.title}」`
-  const isMixed = checked === 'mixed'
-
-  const bindCheck = (el: HTMLSpanElement | null) => {
-    const input = el?.querySelector('input')
-    if (input) input.indeterminate = isMixed
-  }
 
   return (
-    <span className="rong-session-group-check" ref={bindCheck}>
+    <span className="rong-session-group-check">
       <Checkbox
         label={label}
         title={label}
         checked={checked === true}
+        indeterminate={checked === 'mixed'}
         disabled={busy || !selectable.length}
         onChange={(next) => selection.select(selectable, next)}
       />

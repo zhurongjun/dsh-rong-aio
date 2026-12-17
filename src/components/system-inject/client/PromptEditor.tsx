@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { Button, Input, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  Input,
+  IconChevronLeftOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
 import type { Command, ConfigView } from '../shared/protocol.ts'
 import { validatePromptInput, type Prompt, type Scope } from '../shared/state.ts'

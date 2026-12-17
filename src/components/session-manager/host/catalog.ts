@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import type { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import type { SessionLocation } from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection'
@@ -25,13 +25,14 @@ export async function listSessions(
 
   const titles = new Map<SessionId, string>()
   const missingTitles: SessionId[] = []
-  const keys = new Set(['title'] as const)
-  const cache = ctx.get('sessionProjectionCache')
+  const keys = ['title'] as const
   for (const header of headers.values()) {
     const live = sessions.get(header.id)
     const projection = live
-      ? ctx.sessionProjections.snapshot(live, keys)
-      : (cache?.cachedSnapshot(header, keys) ?? cache?.cachedPredecessorTitle(header))
+      ? ctx.sessionProjections.getProjections(live, keys)
+      : ctx.sessionProjections.getProjectionsFromCache(header, keys, {
+          acceptLowerFormatVersion: true,
+        })
     const title = projection?.values.title
     if (title) titles.set(header.id, title)
     else if (title === undefined) missingTitles.push(header.id)
@@ -50,7 +51,7 @@ export async function listSessions(
   const byPath = new Map(workspaces.map((w) => [w.path, w]))
   const order = new Map<string, number>(workspaces.map((w, index) => [w.id, index]))
   const archivedSet = new Set(ctx.workspaceRegistry.archivedSessionIds)
-  const desktopAvailable = ctx.get('sessionController')?.canOpenWorkspacePath?.() ?? false
+  const desktopAvailable = ctx.get('desktopFiles')?.canOpen?.() ?? false
 
   const resolveWorkspace = (id: SessionId, cwd?: string) => {
     const matched = bySession.get(id) ?? (cwd ? byPath.get(cwd) : undefined)
@@ -149,8 +150,8 @@ export async function listSessions(
 }
 
 export async function openDirectory(ctx: Context, target: Target, signal: AbortSignal) {
-  const controller = ctx.get('sessionController')
-  if (!controller?.canOpenWorkspacePath?.()) throw new Error('此 DSH 宿主无法打开文件管理器')
+  const desktopFiles = ctx.get('desktopFiles')
+  if (!desktopFiles?.canOpen?.()) throw new Error('此 DSH 宿主无法打开文件管理器')
 
   const stored = await ctx.sessionPersistence.stat(target.id as SessionId, { signal })
   if (stored?.header.createdAt !== target.createdAt)
@@ -160,5 +161,5 @@ export async function openDirectory(ctx: Context, target: Target, signal: AbortS
   if (!path || !isAbsolute(path) || !(await stat(path, { throwIfNoEntry: false }))?.isDirectory())
     throw new Error('目录不存在或尚未落盘')
 
-  return controller.openWorkspacePath({ path }, signal)
+  return desktopFiles.open({ path }, signal)
 }

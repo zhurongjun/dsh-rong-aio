@@ -21,7 +21,7 @@ test('Bombadil verifies the DSH client slots in Chromium', { timeout: 100000 }, 
 
   await mkdir('agent_temp/ui', { recursive: true })
   const directory = await mkdtemp(resolve('agent_temp/ui/run-'))
-  await runBombadil(origin, directory, f.root, {
+  await runBombadil(origin, directory, {
     testSignal: t.signal,
     stopSignal: stopController.signal,
   })

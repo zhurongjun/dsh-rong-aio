@@ -5,7 +5,7 @@ import {
   IconChevronDownOutlineRegular,
   Menu,
   MenuItemButton,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
 import { selectedSessionOf, type SideClient } from './store.ts'
 

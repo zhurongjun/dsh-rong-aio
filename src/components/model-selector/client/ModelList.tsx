@@ -3,8 +3,8 @@ import { useStore } from 'zustand'
 import type {
   ModelCatalogModel,
   ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { ModelPickerList } from '../../../client/ModelPickerList.tsx'
 import type { SelectorStore } from './selector-store.ts'

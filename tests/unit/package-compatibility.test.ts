@@ -10,9 +10,9 @@ test('安装清单：当前 DSH 基线通过原生检查，其他版本不会误
   ) as RootManifest & { name: string; version: string; engines?: { dsh?: string } }
 
   assert.equal(evaluatePluginCompatibility(manifest as never), undefined)
-  assert.equal(evaluatePluginCompatibility(manifest as never, {}, '0.2.2-rc.3'), undefined)
+  assert.equal(evaluatePluginCompatibility(manifest as never, {}, '0.3.0-rc.3'), undefined)
 
-  for (const version of ['0.2.2-rc.2', '0.2.2-rc.4', '0.2.2']) {
+  for (const version of ['0.2.2-rc.5', '0.3.0-rc.2', '0.3.0']) {
     const unsupported = evaluatePluginCompatibility(manifest as never, {}, version)
     assert.equal(unsupported?.requirements['engines.dsh'], manifest.engines?.dsh)
     assert.equal(unsupported?.exempted, false)

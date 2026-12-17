@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Menu, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Menu, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { errorMessage } from '../../../shared/error.ts'
 import type { SessionRow } from '../shared/protocol.ts'
 import type { SessionNode } from '../shared/tree.ts'

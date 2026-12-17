@@ -7,8 +7,8 @@ import type {
   PropsRenderFactories,
   PropsRenderSlots,
   PropsRuntime,
-} from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconNewChatOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, IconNewChatOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SideComposerContext } from './PermissionControl.tsx'
 import { DraftComposer } from './DraftComposer.tsx'
 import type { SideClient } from './store.ts'
@@ -33,7 +33,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     'rong.side.conversation': { kind: 'single'; scope: 'session' }
     'conversation.chat.text-interaction': {
@@ -48,12 +48,19 @@ function ChatView(props: ConversationViewsProps) {
   return <>{props.renderSlot('conversation.session', { view: 'chat' })}</>
 }
 
+const noopWorkspaceSelected = async () => {}
+
 export function Conversation({
   renderFactorySlot,
 }: PropsRuntime<'rong.side.conversation'> & PropsRenderFactories) {
   return renderFactorySlot(
     'conversation.content',
-    { variant: 'embedded', phase: 'active', hero: false },
+    {
+      variant: 'embedded',
+      phase: 'active',
+      hero: false,
+      onWorkspaceSelected: noopWorkspaceSelected,
+    },
     { slots: { views: ChatView } },
   )
 }

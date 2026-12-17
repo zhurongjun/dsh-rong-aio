@@ -121,5 +121,8 @@ export function stateLabel(result: ResolvedState): string {
 }
 
 export function prefixMatches(system: string, body: string): boolean {
-  return system === body || system.startsWith(body + '\n\n')
+  const normalizedSystem = system.trim()
+  const normalizedBody = body.trim()
+  if (!normalizedBody) return false
+  return normalizedSystem === normalizedBody || normalizedSystem.startsWith(normalizedBody + '\n\n')
 }

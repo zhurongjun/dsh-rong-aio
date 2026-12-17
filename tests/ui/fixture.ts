@@ -63,7 +63,7 @@ export async function serve(
       id,
       current: agent.model.current(),
       header: agent.session.header,
-      projections: f.ctx.sessionProjections.snapshot(agent.session).values,
+      projections: f.ctx.sessionProjections.getProjections(agent.session).values,
     }
   }
 
@@ -149,9 +149,12 @@ export async function serve(
       {
         name: 'workbench-primitives',
         setup(pluginBuild) {
-          pluginBuild.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({
-            path: fileURLToPath(new URL('./primitives.mjs', import.meta.url)),
-          }))
+          pluginBuild.onResolve(
+            { filter: /^@deepseek-ai\/dsh-client-ui-primitives\/client$/ },
+            () => ({
+              path: fileURLToPath(new URL('./primitives.mjs', import.meta.url)),
+            }),
+          )
         },
       },
     ],

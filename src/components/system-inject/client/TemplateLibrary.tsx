@@ -5,7 +5,7 @@ import {
   IconEllipsisOutlineRegular,
   Menu,
   Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CatalogPrompt, Scope } from '../shared/state.ts'
 
 export interface LibraryView {

@@ -45,7 +45,6 @@ export class SideTabs {
       () => tab.actions.close(),
       tabKey(source, tab.id, tab.contentId),
       tab.contentId.startsWith(resource) ? tab.contentId.slice(resource.length) : undefined,
-      tab.contentId === 'sidebar://' + kind,
     )
     this.clients.set(tab.signal, client)
 

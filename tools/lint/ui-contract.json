@@ -1,8 +1,8 @@
 {
   "baseline": {
-    "version": "0.2.2-rc.5",
-    "commit": "9c2670d3bce5275e0d1610272958121af87787bb",
-    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/"
+    "version": "0.3.0-rc.3",
+    "commit": "4dc8703c334f03becd46d65654a70ca4303424be",
+    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/4dc8703c334f03becd46d65654a70ca4303424be/"
   },
   "tokens": {
     "--dsh-content-font-delta-secondary": {
@@ -12,17 +12,17 @@
     },
     "--dsw-alias-button-info-fill": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L212",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L215",
       "role": "聊天发送按钮背景"
     },
     "--dsw-alias-button-info-hover": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L213",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L216",
       "role": "聊天发送按钮悬停背景"
     },
     "--dsw-alias-label-on-color": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L254",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L257",
       "role": "彩色发送按钮上的图标"
     },
     "--dsw-elevation-soft": {
@@ -47,72 +47,72 @@
     },
     "--dsh-scrollbar-thumb": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/scrollbar.css#L17",
+      "source": "packages/client/ui-theme/src/styles/scrollbar.css#L32",
       "role": "滚动条"
     },
     "--dsh-scrollbar-thumb-hover": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/scrollbar.css#L18",
+      "source": "packages/client/ui-theme/src/styles/scrollbar.css#L33",
       "role": "滚动条"
     },
     "--dsw-alias-border-l1": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L195",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L198",
       "role": "语义颜色"
     },
     "--dsw-alias-border-l3": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L198",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L201",
       "role": "语义颜色"
     },
     "--dsw-alias-interactive-bg-hover": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L242",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L245",
       "role": "语义颜色"
     },
     "--dsw-alias-label-caption": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L250",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L253",
       "role": "语义颜色"
     },
     "--dsw-alias-label-dimmed": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L253",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L256",
       "role": "语义颜色"
     },
     "--dsw-alias-label-primary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L259",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L262",
       "role": "语义颜色"
     },
     "--dsw-alias-label-primary-foreground": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L257",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L260",
       "role": "强调色背景上的前景文字"
     },
     "--dsw-alias-label-secondary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L260",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L263",
       "role": "语义颜色"
     },
     "--dsw-alias-label-tertiary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L262",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L265",
       "role": "语义颜色"
     },
     "--dsw-alias-scrollbar-bg-l2": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L274",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L277",
       "role": "滚动条"
     },
     "--dsw-alias-scrollbar-hover-l2": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L276",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L279",
       "role": "滚动条"
     },
     "--dsw-alias-state-business-primary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L277",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L280",
       "role": "语义颜色"
     },
     "--dsw-elevation-prominent": {
@@ -187,7 +187,7 @@
     },
     "--dsw-alias-interactive-bg-hover-danger": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L240",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L243",
       "role": "危险操作按钮悬停与确认底色"
     },
     "--ds-ease-in-out": {
@@ -202,17 +202,17 @@
     },
     "--dsw-specific-input-major": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L314",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L317",
       "role": "正文编辑器背景"
     },
     "--dsw-alias-state-warn-primary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L295",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L298",
       "role": "与错误语义色混合，表示破甲模式生效的橘红色警示"
     },
     "--dsw-alias-state-error-primary": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L288",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L291",
       "role": "注入警示与错误状态"
     },
     "--ds-font-family-code": {
@@ -222,12 +222,12 @@
     },
     "--dsw-alias-bg-module-platform": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L189",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L190",
       "role": "破甲词短标识底色"
     },
     "--dsw-alias-border-l2": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L197",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L200",
       "role": "破甲词来源分组间分隔线"
     },
     "--dsw-alias-settings-card-fill": {
@@ -252,7 +252,7 @@
     },
     "--dsw-alias-bg-layer-1": {
       "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L181",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L182",
       "role": "白名单紧凑卡片，与模板内容卡片区分"
     },
     "--dsw-radius-md": {
