@@ -33,7 +33,7 @@ async function installSpillStub(pkg: string): Promise<void> {
     join(dir, 'package.json'),
     JSON.stringify({
       name: '@deepseek-ai/dsh-spill-local',
-      version: '0.3.0-rc.3',
+      version: '0.3.0-rc.4',
       type: 'module',
       exports: './index.js',
     }),

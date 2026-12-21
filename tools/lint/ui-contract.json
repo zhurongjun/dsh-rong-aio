@@ -1,8 +1,8 @@
 {
   "baseline": {
-    "version": "0.3.0-rc.3",
-    "commit": "4dc8703c334f03becd46d65654a70ca4303424be",
-    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/4dc8703c334f03becd46d65654a70ca4303424be/"
+    "version": "0.3.0-rc.4",
+    "commit": "22a53e17f6b4c38096bfa655da76c46f2f9887b3",
+    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/"
   },
   "tokens": {
     "--dsh-content-font-delta-secondary": {
@@ -64,6 +64,11 @@
       "kind": "theme",
       "source": "packages/client/ui-theme/src/styles/design-platform.css#L201",
       "role": "语义颜色"
+    },
+    "--dsw-alias-interactive-bg-active": {
+      "kind": "theme",
+      "source": "packages/client/ui-theme/src/styles/design-platform.css#L241",
+      "role": "可点击卡片按下反馈底色"
     },
     "--dsw-alias-interactive-bg-hover": {
       "kind": "theme",
@@ -239,6 +244,11 @@
       "kind": "theme",
       "source": "packages/client/ui-theme/src/styles/base.css#L33",
       "role": "破甲词卡片使用官方设置卡片描边"
+    },
+    "--dsw-radius-lg": {
+      "kind": "theme",
+      "source": "packages/client/ui-theme/src/styles/base.css#L21",
+      "role": "模板卡片与空状态容器圆角"
     },
     "--dsw-radius-xl": {
       "kind": "theme",

@@ -233,6 +233,8 @@ async function start() {
   for (const name of ['model-selector', 'system-inject', 'session-manager', 'side']) {
     await import('/client/' + name + '.js')
   }
+  const hostSheet = document.querySelector('link[rel="stylesheet"][href="/workbench.css"]')
+  if (hostSheet) document.head.append(hostSheet)
 
   function Slot({ name, id, info, ...props }) {
     return slots

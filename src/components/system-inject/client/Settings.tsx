@@ -6,6 +6,7 @@ import {
   SegmentedTabs,
   IconPlusOutlineRegular,
   IconSearchOutlineRegular,
+  IconUploadOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { errorMessage } from '../../../shared/error.ts'
 import type { Route } from '../shared/protocol.ts'
@@ -196,14 +197,22 @@ export function Settings({ store }: { store: InjectStore }) {
                       })
                     }
                   />
-                  <Button size="sm" disabled={disabled} onClick={() => fileRef.current?.click()}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rong-inject-toolbar-action"
+                    icon={<IconUploadOutlineRegular size={14} />}
+                    disabled={disabled}
+                    onClick={() => fileRef.current?.click()}
+                  >
                     导入
                   </Button>
                   <Button
                     size="sm"
-                    disabled={disabled}
                     variant="primary"
-                    icon={<IconPlusOutlineRegular />}
+                    className="rong-inject-toolbar-action"
+                    disabled={disabled}
+                    icon={<IconPlusOutlineRegular size={14} />}
                     onClick={() =>
                       openEditor({ name: '', display_name: '', description: '', body: '' })
                     }

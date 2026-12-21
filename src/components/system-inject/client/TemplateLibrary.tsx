@@ -2,7 +2,11 @@ import { useId, useState } from 'react'
 import {
   Button,
   IconChevronDownOutlineRegular,
+  IconChevronRightOutlineRegular,
+  IconDownloadOutlineRegular,
+  IconEditOutlineRegular,
   IconEllipsisOutlineRegular,
+  IconTrashOutlineRegular,
   Menu,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -52,8 +56,9 @@ export function TemplateLibrary({
 
         return (
           <section className="rong-inject-library-group" key={scope} aria-labelledby={groupId}>
-            <h3 className="rong-inject-library-heading">
-              <Button
+            <div className="rong-inject-library-head">
+              <button
+                type="button"
                 className="rong-inject-library-toggle"
                 id={groupId}
                 aria-expanded={open}
@@ -63,75 +68,105 @@ export function TemplateLibrary({
                   onViewChange({ ...view, expanded: { ...view.expanded, [scope]: !open } })
                 }}
               >
-                <IconChevronDownOutlineRegular size={12} />
-                <span>{label}</span>
-                <small>{query ? `${matches.length} / ${all.length}` : all.length}</small>
-              </Button>
-            </h3>
+                <span className="rong-inject-library-label">{label}</span>
+                {open ? (
+                  <IconChevronDownOutlineRegular size={14} />
+                ) : (
+                  <IconChevronRightOutlineRegular size={14} />
+                )}
+              </button>
+              <span className="rong-inject-library-count">
+                {query ? `${matches.length} / ${all.length}` : all.length}
+              </span>
+            </div>
 
-            <div id={`${groupId}-body`} hidden={!open}>
+            <div className="rong-inject-library-body" id={`${groupId}-body`} hidden={!open}>
               {matches.length ? (
                 <ul className="rong-inject-template-grid" aria-label={`${label}破甲词`}>
                   {matches.map((template) => (
-                    <li className="rong-inject-template-card" key={template.file}>
-                      <Button
-                        className="rong-inject-template-content"
-                        disabled={disabled}
-                        aria-label={`编辑${template.display_name}（${template.name}）`}
-                        onClick={() => onEdit(template)}
-                      >
-                        <strong
-                          className="rong-inject-template-title"
+                    <li
+                      className="rong-inject-template-card"
+                      data-disabled={disabled || undefined}
+                      key={template.file}
+                    >
+                      <div className="rong-inject-template-head">
+                        <button
+                          type="button"
+                          className="rong-inject-template-open"
+                          disabled={disabled}
+                          aria-label={`编辑${template.display_name}（${template.name}）`}
                           title={template.display_name}
+                          onClick={() => onEdit(template)}
                         >
                           {template.display_name}
-                        </strong>
-                        {template.description && (
-                          <span
-                            className="rong-inject-template-description"
-                            title={template.description}
-                          >
-                            {template.description}
-                          </span>
-                        )}
-                        <span className="rong-inject-template-meta">
-                          <code className="rong-inject-template-identity" title={template.name}>
+                        </button>
+
+                        <div className="rong-inject-template-actions">
+                          <Menu
+                            open={menu === template.file && open}
+                            onClose={() => setMenu('')}
+                            portal
+                            align="end"
+                            dense
+                            anchor={
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="rong-inject-template-menu-btn"
+                                disabled={disabled}
+                                icon={<IconEllipsisOutlineRegular size={16} />}
+                                aria-label={`${template.display_name}的操作`}
+                                aria-haspopup="menu"
+                                aria-expanded={menu === template.file && open}
+                                onClick={() => setMenu(menu === template.file ? '' : template.file)}
+                              />
+                            }
+                            items={[
+                              { id: 'edit', label: '编辑', icon: <IconEditOutlineRegular /> },
+                              {
+                                id: 'export',
+                                label: '导出 Markdown',
+                                icon: <IconDownloadOutlineRegular />,
+                              },
+                              { type: 'separator', id: 'delete-separator' },
+                              {
+                                id: 'delete',
+                                label: '删除',
+                                icon: <IconTrashOutlineRegular />,
+                                danger: true,
+                              },
+                            ]}
+                            onSelect={(action) => {
+                              setMenu('')
+                              if (action === 'edit') onEdit(template)
+                              else if (action === 'export') onExport(template)
+                              else onDelete(template)
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {template.description && (
+                        <p
+                          className="rong-inject-template-description"
+                          title={template.description}
+                        >
+                          {template.description}
+                        </p>
+                      )}
+
+                      <div className="rong-inject-template-meta">
+                        <Tag tone="neutral" className="rong-inject-template-identity">
+                          <code className="rong-truncate" title={template.name}>
                             {template.name}
                           </code>
-                          {template.conflict && <Tag tone="danger">名称冲突</Tag>}
-                        </span>
-                      </Button>
-
-                      <Menu
-                        open={menu === template.file && open}
-                        onClose={() => setMenu('')}
-                        portal
-                        align="end"
-                        compact
-                        className="rong-inject-template-actions"
-                        anchor={
-                          <Button
-                            size="sm"
-                            disabled={disabled}
-                            icon={<IconEllipsisOutlineRegular />}
-                            aria-label={`${template.display_name}的操作`}
-                            aria-haspopup="menu"
-                            aria-expanded={menu === template.file && open}
-                            onClick={() => setMenu(menu === template.file ? '' : template.file)}
-                          />
-                        }
-                        items={[
-                          { id: 'edit', label: '编辑' },
-                          { id: 'export', label: '导出 Markdown' },
-                          { id: 'delete', label: '删除', danger: true },
-                        ]}
-                        onSelect={(action) => {
-                          setMenu('')
-                          if (action === 'edit') onEdit(template)
-                          else if (action === 'export') onExport(template)
-                          else onDelete(template)
-                        }}
-                      />
+                        </Tag>
+                        {template.conflict && (
+                          <Tag tone="danger" className="rong-inject-template-status">
+                            名称冲突
+                          </Tag>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>

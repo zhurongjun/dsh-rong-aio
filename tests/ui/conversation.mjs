@@ -284,6 +284,30 @@ export async function settings(u) {
       ?.querySelector('input, textarea')
 
   await u.button('破甲设置')
+  await u.until(() => {
+    const toggle = u.one('button[aria-expanded][aria-controls]')
+    const card = u.one('ul[aria-label="全局破甲词"] > li')
+    const open = u.one('button[aria-label^="编辑破甲词"]')
+    const actions = u.one('button[aria-label$="的操作"]')
+    const code = card?.querySelector('code')
+    if (!toggle || !card || !open || !actions || !code) return false
+    const groupRect = card.closest('section').getBoundingClientRect()
+    const toggleRect = toggle.getBoundingClientRect()
+    const cardRect = card.getBoundingClientRect()
+    const openRect = open.getBoundingClientRect()
+    const actionsRect = actions.getBoundingClientRect()
+    const codeRect = code.getBoundingClientRect()
+    return (
+      toggleRect.left <= groupRect.left + 8 &&
+      openRect.left >= cardRect.left &&
+      openRect.right <= actionsRect.left + 1 &&
+      actionsRect.right <= cardRect.right + 1 &&
+      openRect.top >= cardRect.top &&
+      codeRect.left >= cardRect.left &&
+      codeRect.right <= cardRect.right + 1 &&
+      codeRect.bottom <= cardRect.bottom + 1
+    )
+  }, '模板卡片排版左对齐、标题与操作按钮不重叠且内容不溢出卡片边界')
   await u.click(() => u.one('button[aria-label^="编辑破甲词"]'), '编辑模板')
   await u.until(() => u.one('textarea')?.value === '\nLITERAL {{keep}}\n', '编辑器加载原文')
   await u.action('返回模板库')

@@ -63,7 +63,8 @@ export function Whitelist({
           ref={anchor}
           size="sm"
           variant="primary"
-          icon={<IconPlusOutlineRegular />}
+          className="rong-inject-toolbar-action"
+          icon={<IconPlusOutlineRegular size={14} />}
           disabled={disabled}
           aria-haspopup="dialog"
           aria-expanded={picking}
