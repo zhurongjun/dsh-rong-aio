@@ -1,6 +1,6 @@
 # dsh-rong-aio
 
-DeepSeek Harness 功能组合插件（兼容 DSH `0.3.0-rc.4`），单包安装，各组件可在宿主插件设置中独立启停：
+DeepSeek Harness 功能组合插件（兼容 DSH `0.3.0-rc.5`），单包安装，各组件可在宿主插件设置中独立启停：
 
 - **模型选择器**（`model-selector`）：模型检索、推理强度、Fast 速度档位与 Agent Team 开关。
 - **破甲模式**（`system-inject`）：Markdown 模板库、新会话显式选词、首轮请求快照冻结与精确模型白名单。
