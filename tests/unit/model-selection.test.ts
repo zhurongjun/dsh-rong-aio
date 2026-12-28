@@ -113,20 +113,35 @@ test('buildModelCatalog：支持多词乱序检索、空分组剔除与偏移计
 })
 
 test('speedRuleFor：匹配精确型号、别名、日期后缀并拒绝未开放型号', () => {
-  assert.deepEqual(speedRuleFor('gpt-6-astra')?.modes, ['standard', 'fast', 'ultrafast'])
-  assert.deepEqual(speedRuleFor('catalog-alias', 'GPT 6 Astra')?.modes, [
+  for (const model of ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol']) {
+    assert.deepEqual(speedRuleFor(model)?.modes, ['standard', 'fast', 'ultrafast'])
+  }
+  assert.deepEqual(speedRuleFor('catalog-alias', 'GPT 6.2 Astra')?.modes, [
     'standard',
     'fast',
     'ultrafast',
   ])
   assert.deepEqual(speedRuleFor('gpt-6-astra-2026-09-01')?.modes, ['standard', 'fast', 'ultrafast'])
 
+  for (const model of [
+    'gpt-6.3-astra',
+    'gpt-6.3-astra-2026-12-11',
+    'gpt-5.6-terra',
+    'gpt-5.6-luna',
+    'gpt-5.5',
+    'gpt-5.4',
+    'gpt-5.4-mini',
+  ]) {
+    assert.deepEqual(speedRuleFor(model)?.modes, ['standard', 'fast'])
+  }
+
   const claude = speedRuleFor('claude-opus-5-20260901')
   assert.equal(claude?.family, 'anthropic')
   assert.equal(claude?.beta, 'fast-mode-2026-02-01')
 
-  assert.equal(speedRuleFor('gpt-6-astra-mini'), undefined)
-  assert.equal(speedRuleFor('deepseek-v4'), undefined)
+  for (const model of ['gpt-6-astra-mini', 'gpt-6.2-cyber', 'gpt-5.4-nano', 'deepseek-v4']) {
+    assert.equal(speedRuleFor(model), undefined)
+  }
 })
 
 test('slider-motion：档位滞回吸附、数值夹紧与运动收敛边界', () => {

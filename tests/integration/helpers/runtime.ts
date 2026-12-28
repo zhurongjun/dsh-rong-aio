@@ -373,9 +373,10 @@ export async function storedSession(
   text?: string,
   meta?: { parentSession?: SessionId; origin?: 'subagent' },
 ) {
+  const cwd = f.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
   const handle = await f.ctx.agents.create({
     sessionId: id as SessionId,
-    meta: { cwd: workspace.path, ...meta },
+    meta: { cwd, ...meta },
     agentOptions: f.route,
   })
   if (text !== undefined) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -533,4 +533,415 @@ test('浏览会话正在执行对话回合时仍标记为占用并拒绝删除�
   })
   assert.deepEqual(await deleted.json(), { outcomes: [{ id: busy.target.id }] })
   await assert.rejects(access(busy.directory), { code: 'ENOENT' })
+})
+
+test('含侧聊的主会话在侧聊运行期间拒绝删除与归档，空闲后连同空白父侧聊与分叉侧聊一并清理', async (t) => {
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let blockNextSide = false
+  const f = await runtime(t, {
+    side: true,
+    async *reply(options) {
+      if (blockNextSide && String(options.sessionId ?? '').startsWith('rong-side-')) {
+        started.resolve()
+        await release.promise
+      }
+      yield { type: 'finish' as const, reason: { kind: 'stop' as const } }
+    },
+  })
+  const api = 'rong-aio.session-manager'
+  const main = await storedSession(f, 'main-with-sides')
+  const resolved = await f.ctx.sessionController.resolveAgent(main.target.id as never)
+  assert.ok('agent' in resolved)
+
+  // 1. 主会话尚未发言时创建空白父侧聊（无 header.parentSession）
+  const blankDraft = (
+    (await (
+      await f.request('rong-aio.side', { parent: main.target.id, action: 'draft' })
+    ).json()) as { fork: Record<string, unknown> }
+  ).fork
+  const blankSideId = (
+    (await (
+      await f.request('rong-aio.side', {
+        ...blankDraft,
+        action: 'create',
+        key: randomUUID(),
+        text: '空白主会话侧聊',
+        permission: 'read',
+      })
+    ).json()) as { id: string }
+  ).id
+  await f.getAgent(blankSideId).whenIdle()
+
+  // 2. 主会话发言后再创建普通分叉侧聊（带 header.parentSession），并在运行期间验证拒绝删除与归档
+  assert.deepEqual(await f.run(resolved.agent, '主会话首轮'), { kind: 'completed' })
+  const forkedDraft = (
+    (await (
+      await f.request('rong-aio.side', { parent: main.target.id, action: 'draft' })
+    ).json()) as { fork: Record<string, unknown> }
+  ).fork
+  blockNextSide = true
+  const forkedSideId = (
+    (await (
+      await f.request('rong-aio.side', {
+        ...forkedDraft,
+        action: 'create',
+        key: randomUUID(),
+        text: '运行中的侧聊',
+        permission: 'read',
+      })
+    ).json()) as { id: string }
+  ).id
+  await started.promise
+
+  try {
+    const activeDelete = (await (
+      await f.request(api, { action: 'delete', confirmed: true, targets: [main.target] })
+    ).json()) as { outcomes: Array<{ id: string; error?: string }> }
+    assert.match(activeDelete.outcomes[0].error ?? '', /正在进行的任务/)
+
+    const activeArchive = (await (
+      await f.request(api, { action: 'archive', targets: [main.target] })
+    ).json()) as { outcomes: Array<{ id: string; error?: string }> }
+    assert.match(activeArchive.outcomes[0].error ?? '', /active|rong-side/)
+  } finally {
+    release.resolve()
+  }
+  await f.getAgent(forkedSideId).whenIdle()
+
+  // 3. 侧聊空闲后（即使两个侧聊仍处于打开态），删除主会话会连带释放并清理两条侧聊及记录
+  const deleted = await f.request(api, {
+    action: 'delete',
+    confirmed: true,
+    targets: [main.target],
+  })
+  assert.deepEqual(await deleted.json(), { outcomes: [{ id: main.target.id }] })
+  await assert.rejects(access(main.directory), { code: 'ENOENT' })
+  assert.equal(await f.ctx.sessionPersistence.stat(main.target.id as never), undefined)
+  assert.equal(await f.ctx.sessionPersistence.stat(blankSideId as never), undefined)
+  assert.equal(await f.ctx.sessionPersistence.stat(forkedSideId as never), undefined)
+
+  const sideHistory = (await (
+    await f.request('rong-aio.side?parent=' + main.target.id)
+  ).json()) as { rows: unknown[] }
+  assert.deepEqual(sideHistory.rows, [])
+})
+
+test('多工作区共享同一主目录时按成员归属展示，未归属会话回退到注册表首个工作区', async (t) => {
+  const f = await runtime(t)
+  const api = 'rong-aio.session-manager'
+  const first = f.ctx.workspaceRegistry.list()[0]
+  const firstDir = f.ctx.workspaceRegistry.environments.mainDirectory(first.defaultEnvironmentId)
+
+  const extraDir = join(f.root, 'extra-workspace')
+  await mkdir(extraDir, { recursive: true })
+  const second = await f.ctx.workspaceRegistry.create(extraDir, '共享目录二号工作区')
+  await f.ctx.workspaceRegistry.environments.setResources(second.defaultEnvironmentId, [
+    { kind: 'dir', path: firstDir },
+    { kind: 'dir', path: extraDir },
+  ])
+  // 新建工作区排在注册表最前，因此按主目录回退应命中 second（注册表首个）。
+  const ordered = f.ctx.workspaceRegistry.list()
+  assert.equal(ordered[0].id, second.id)
+
+  const inFirst = await storedSession(f, 'shared-dir-first', first, '一号工作区会话')
+  const inSecond = await storedSession(f, 'shared-dir-second', second, '二号工作区会话')
+  const unattachedHandle = await f.ctx.agents.create({
+    sessionId: 'shared-dir-unattached' as never,
+    meta: { cwd: firstDir },
+    agentOptions: f.route,
+  })
+  await f.ctx.sessions.flush(unattachedHandle.agent.session)
+  await unattachedHandle.dispose()
+
+  const rows = (await (await f.request(api)).json()) as Array<{
+    id: string
+    workspace: { key: string; title: string }
+  }>
+  const byId = new Map(rows.map((row) => [row.id, row.workspace]))
+  assert.equal(byId.get(inFirst.target.id)?.key, first.id)
+  assert.equal(byId.get(inSecond.target.id)?.key, second.id)
+  assert.equal(byId.get('shared-dir-unattached')?.key, ordered[0].id)
+})
+
+test('主会话删除后若空白父侧聊被外部写锁占用，已删除会话仍完成缓存清理与移除广播并上报清理失败', async (t) => {
+  const f = await runtime(t, { side: true, spills: true })
+  const api = 'rong-aio.session-manager'
+  const projDomain = (await f.ctx.storageDomain.open({
+    name: 'session_projcache',
+    version: 1,
+    tables: { sessions: {} },
+  } as never)) as {
+    table: (name: string) => {
+      get: (key: string) => unknown
+      put: (key: string, value: unknown) => Promise<void>
+    }
+  }
+  const projCache = projDomain.table('sessions')
+
+  const main = await storedSession(f, 'main-with-locked-blank-side')
+  const other = await storedSession(f, 'untouched-sibling-main')
+  const resolved = await f.ctx.sessionController.resolveAgent(main.target.id as never)
+  assert.ok('agent' in resolved)
+
+  const createSide = async (text: string) => {
+    const draft = (
+      (await (
+        await f.request('rong-aio.side', { parent: main.target.id, action: 'draft' })
+      ).json()) as { fork: Record<string, unknown> }
+    ).fork
+    const id = (
+      (await (
+        await f.request('rong-aio.side', {
+          ...draft,
+          action: 'create',
+          key: randomUUID(),
+          text,
+          permission: 'read',
+        })
+      ).json()) as { id: string }
+    ).id
+    await f.getAgent(id).whenIdle()
+    return id
+  }
+
+  // 主会话空白阶段创建两条空白父侧聊（无 header.parentSession）
+  const lockedBlankSideId = await createSide('被外部锁占用的空白父侧聊')
+  const freeBlankSideId = await createSide('可正常清理的空白父侧聊')
+
+  // 主会话发言后再创建分叉侧聊（带 header.parentSession）与多级子会话
+  assert.deepEqual(await f.run(resolved.agent, '主会话首轮发言'), { kind: 'completed' })
+  const forkedSideId = await createSide('带父引用的分叉侧聊')
+
+  const child = await storedSession(f, 'locked-side-child', undefined, undefined, {
+    parentSession: main.target.id as never,
+    origin: 'subagent',
+  })
+  const grand = await storedSession(f, 'locked-side-grand', undefined, undefined, {
+    parentSession: child.target.id as never,
+    origin: 'subagent',
+  })
+
+  // 通过原生 stopActivity 释放关联侧聊句柄，模拟冷态侧聊被外部进程加写锁
+  await f.ctx.workspaceRegistry.archiveSession(main.target.id as never, { stopActivity: true })
+  await f.ctx.workspaceRegistry.unarchiveSession(main.target.id as never)
+
+  for (const id of [
+    main.target.id,
+    child.target.id,
+    grand.target.id,
+    forkedSideId,
+    freeBlankSideId,
+    lockedBlankSideId,
+    other.target.id,
+  ]) {
+    await projCache.put(id, { title: `cached-${id}` })
+  }
+  for (const id of [
+    main.target.id,
+    child.target.id,
+    grand.target.id,
+    forkedSideId,
+    other.target.id,
+  ]) {
+    await f.request('rong-aio.speed', { sessionId: id, ...f.route, mode: 'fast' })
+  }
+
+  const mainSpillDir = join(f.spillsRoot, main.target.id)
+  const mainSpill = join(mainSpillDir, 'deadbeef9001-orphan.txt')
+  await mkdir(mainSpillDir, { recursive: true })
+  await writeFile(mainSpill, 'orphan-spill')
+
+  const removed: string[] = []
+  const cacheStillPresentAtEmit: string[] = []
+  f.ctx.on('api-session/removed' as never, (id: string) => {
+    removed.push(id)
+    if (projCache.get(id) !== undefined) cacheStillPresentAtEmit.push(id)
+  })
+
+  const externalLock = await f.ctx.sessionPersistence.open(lockedBlankSideId as never, 'write')
+  try {
+    const res = await f.request(api, {
+      action: 'delete',
+      confirmed: true,
+      targets: [main.target],
+    })
+    assert.equal(res.status, 200)
+    const { outcomes } = (await res.json()) as {
+      outcomes: Array<{ id: string; error?: string }>
+    }
+    assert.equal(outcomes.length, 1)
+    assert.equal(outcomes[0].id, main.target.id)
+    assert.match(outcomes[0].error ?? '', /会话已永久删除，但部分后续清理失败/)
+    assert.match(outcomes[0].error ?? '', /占用/)
+
+    for (const item of [main, child, grand]) {
+      await assert.rejects(access(item.directory), { code: 'ENOENT' })
+      assert.equal(await f.ctx.sessionPersistence.stat(item.target.id as never), undefined)
+    }
+    assert.equal(await f.ctx.sessionPersistence.stat(forkedSideId as never), undefined)
+    assert.equal(await f.ctx.sessionPersistence.stat(freeBlankSideId as never), undefined)
+    assert.ok(await f.ctx.sessionPersistence.stat(lockedBlankSideId as never))
+    await assert.rejects(access(mainSpill), { code: 'ENOENT' })
+
+    for (const id of [
+      main.target.id,
+      child.target.id,
+      grand.target.id,
+      forkedSideId,
+      freeBlankSideId,
+    ]) {
+      assert.equal(projCache.get(id), undefined)
+    }
+    assert.deepEqual(projCache.get(other.target.id), { title: `cached-${other.target.id}` })
+
+    for (const id of [main.target.id, child.target.id, grand.target.id, forkedSideId]) {
+      const speed = (await (
+        await f.request('rong-aio.speed?' + new URLSearchParams({ sessionId: id, ...f.route }))
+      ).json()) as { mode: string }
+      assert.equal(speed.mode, 'standard')
+    }
+    const otherSpeed = (await (
+      await f.request(
+        'rong-aio.speed?' + new URLSearchParams({ sessionId: other.target.id, ...f.route }),
+      )
+    ).json()) as { mode: string }
+    assert.equal(otherSpeed.mode, 'fast')
+
+    // 所有永久删除的会话（含子会话、分叉侧聊、可删空白侧聊与主会话）均收到移除广播，且广播时投影缓存已清空
+    assert.deepEqual(cacheStillPresentAtEmit, [])
+    for (const id of [
+      grand.target.id,
+      child.target.id,
+      forkedSideId,
+      freeBlankSideId,
+      main.target.id,
+    ]) {
+      assert.ok(removed.includes(id), `missing api-session/removed for ${id}`)
+    }
+    assert.ok(removed.indexOf(grand.target.id) < removed.indexOf(child.target.id))
+    assert.ok(removed.indexOf(child.target.id) < removed.indexOf(main.target.id))
+    assert.ok(removed.indexOf(forkedSideId) < removed.indexOf(main.target.id))
+    assert.ok(removed.indexOf(freeBlankSideId) < removed.indexOf(main.target.id))
+
+    const sideHistory = (await (
+      await f.request('rong-aio.side?parent=' + main.target.id)
+    ).json()) as { rows: Array<{ id: string }> }
+    assert.deepEqual(
+      sideHistory.rows.map((row) => row.id),
+      [lockedBlankSideId],
+    )
+  } finally {
+    await externalLock.close()
+  }
+})
+
+test('后置清理发生 spill、投影缓存与事件监听多处失败时逐项隔离执行，不中断后续成员并汇总上报', async (t) => {
+  const f = await runtime(t, { spills: true })
+  const api = 'rong-aio.session-manager'
+  const projDomain = (await f.ctx.storageDomain.open({
+    name: 'session_projcache',
+    version: 1,
+    tables: { sessions: {} },
+  } as never)) as {
+    table: (name: string) => {
+      get: (key: string) => unknown
+      put: (key: string, value: unknown) => Promise<void>
+      delete: (key: string) => Promise<boolean>
+    }
+  }
+  const projCache = projDomain.table('sessions')
+
+  const parent = await storedSession(f, 'cleanup-fault-parent')
+  const child = await storedSession(f, 'cleanup-fault-child', undefined, undefined, {
+    parentSession: parent.target.id as never,
+    origin: 'subagent',
+  })
+  const grand = await storedSession(f, 'cleanup-fault-grand', undefined, undefined, {
+    parentSession: child.target.id as never,
+    origin: 'subagent',
+  })
+  const keep = await storedSession(f, 'cleanup-fault-keep')
+
+  for (const item of [parent, child, grand, keep]) {
+    await projCache.put(item.target.id, { title: item.target.id })
+    await f.request('rong-aio.speed', { sessionId: item.target.id, ...f.route, mode: 'fast' })
+  }
+
+  const originalDelete = projCache.delete.bind(projCache)
+  t.mock.method(projCache, 'delete', async (key: string) => {
+    if (key === child.target.id) throw new Error('projcache-delete-failed')
+    return originalDelete(key)
+  })
+
+  // 规划阶段两个 spill 均为常规文件；在 deleteSession 停止阶段将第一个替换为非空目录以触发 applySpillCleanup 失败。
+  const parentSpillDir = join(f.spillsRoot, parent.target.id)
+  const childSpillDir = join(f.spillsRoot, child.target.id)
+  const blockedSpill = join(parentSpillDir, 'deadbeef4441-blocked.txt')
+  const removableSpill = join(childSpillDir, 'deadbeef4442-removable.txt')
+  await mkdir(parentSpillDir, { recursive: true })
+  await mkdir(childSpillDir, { recursive: true })
+  await writeFile(blockedSpill, 'blocked')
+  await writeFile(removableSpill, 'removable')
+
+  f.ctx.on('workspace/session-stop' as never, async () => {
+    await rm(blockedSpill, { force: true })
+    await mkdir(blockedSpill, { recursive: true })
+    await writeFile(join(blockedSpill, 'nested.txt'), 'keep')
+  })
+
+  const removingSeen: string[] = []
+  f.ctx.on('rong-aio/session-removing' as never, (id: string) => {
+    removingSeen.push(id)
+    if (id === grand.target.id) throw new Error('removing-listener-failed')
+  })
+
+  const removed: string[] = []
+  f.ctx.on('api-session/removed' as never, (id: string) => {
+    removed.push(id)
+    if (id === grand.target.id) throw new Error('removed-listener-failed')
+  })
+
+  const res = await f.request(api, {
+    action: 'delete',
+    confirmed: true,
+    targets: [parent.target],
+  })
+  assert.equal(res.status, 200)
+  const { outcomes } = (await res.json()) as {
+    outcomes: Array<{ id: string; error?: string }>
+  }
+  assert.equal(outcomes.length, 1)
+  assert.equal(outcomes[0].id, parent.target.id)
+  const message = outcomes[0].error ?? ''
+  assert.match(message, /会话已永久删除，但部分后续清理失败/)
+  assert.match(message, /projcache-delete-failed/)
+  assert.match(message, /removing-listener-failed/)
+  assert.match(message, /removed-listener-failed/)
+  assert.match(message, /EISDIR|directory|EPERM/i)
+
+  // 磁盘删除、其余 spill、其余缓存、所有速度配置以及完整倒序广播均未被前面步骤的失败中断
+  for (const item of [parent, child, grand]) {
+    await assert.rejects(access(item.directory), { code: 'ENOENT' })
+    assert.equal(await f.ctx.sessionPersistence.stat(item.target.id as never), undefined)
+    const speed = (await (
+      await f.request(
+        'rong-aio.speed?' + new URLSearchParams({ sessionId: item.target.id, ...f.route }),
+      )
+    ).json()) as { mode: string }
+    assert.equal(speed.mode, 'standard')
+  }
+  await assert.rejects(access(removableSpill), { code: 'ENOENT' })
+  assert.equal(projCache.get(grand.target.id), undefined)
+  assert.equal(projCache.get(parent.target.id), undefined)
+  assert.deepEqual(projCache.get(keep.target.id), { title: keep.target.id })
+  assert.deepEqual(removingSeen, [grand.target.id, child.target.id, parent.target.id])
+  assert.deepEqual(removed, [grand.target.id, child.target.id, parent.target.id])
+
+  const keepSpeed = (await (
+    await f.request(
+      'rong-aio.speed?' + new URLSearchParams({ sessionId: keep.target.id, ...f.route }),
+    )
+  ).json()) as { mode: string }
+  assert.equal(keepSpeed.mode, 'fast')
 })

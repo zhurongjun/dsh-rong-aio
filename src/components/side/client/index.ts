@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -41,29 +41,34 @@ function filterNavigation(ctx: Context) {
   })
 
   const sessions = ctx.sessions
-  const descriptor = Object.getOwnPropertyDescriptor(sessions, 'search')
-  const search = sessions.search
-  const searchMain: typeof search = async function (this: typeof sessions, query, signal) {
-    const result = await search.call(this, query, signal)
-    if (!result.ok) return result
-    return {
-      ...result,
-      value: {
-        ...result.value,
-        items: result.value.items.filter((item) => !isSideSession(item.sessionId)),
-      },
+  const descriptor = Object.getOwnPropertyDescriptor(sessions, 'searchStream')
+  const searchStream = sessions.searchStream
+  const searchMainStream: typeof searchStream = async function* (
+    this: typeof sessions,
+    request,
+    signal,
+  ) {
+    for await (const frame of searchStream.call(this, request, signal)) {
+      if (frame.type !== 'matches') {
+        yield frame
+        continue
+      }
+      const items = frame.items.filter((item) => !isSideSession(item.sessionId))
+      if (items.length) yield { ...frame, items }
     }
   }
 
-  Object.defineProperty(sessions, 'search', {
+  Object.defineProperty(sessions, 'searchStream', {
     configurable: true,
     writable: true,
-    value: searchMain,
+    value: searchMainStream,
   })
   ctx.effect(() => () => {
-    if (Object.getOwnPropertyDescriptor(sessions, 'search')?.value !== searchMain) return
-    if (descriptor) Object.defineProperty(sessions, 'search', descriptor)
-    else Reflect.deleteProperty(sessions, 'search')
+    if (Object.getOwnPropertyDescriptor(sessions, 'searchStream')?.value !== searchMainStream) {
+      return
+    }
+    if (descriptor) Object.defineProperty(sessions, 'searchStream', descriptor)
+    else Reflect.deleteProperty(sessions, 'searchStream')
   })
 }
 
@@ -74,7 +79,7 @@ export const inject = [
   'sessions',
   'uiConversation',
   'uiSession',
-  'uiSession.sessionStatus',
+  'uiSession:sessionStatus',
   'uiWorkspace',
   'commandUi',
   'locale',

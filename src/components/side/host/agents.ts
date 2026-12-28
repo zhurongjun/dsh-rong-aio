@@ -6,14 +6,13 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type {} from '@deepseek-ai/dsh-agent-team'
 import type {} from '@deepseek-ai/dsh-commands'
 import {
-  buildForkSeed,
   SessionLogOffset,
   type SessionEvent,
   type SessionId,
   type SessionStore,
 } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-data'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
-import { readObservedEvents } from '../../../host/dsh-adapter.ts'
 import type { Permission } from '../shared/protocol.ts'
 
 const TRAILING_UNCOMMITTED = new Set([
@@ -58,6 +57,7 @@ function teamEnabledAtHeader(
 
 export function sideAgents(ctx: Context, permissionOf: (id: string) => Permission | undefined) {
   const handles = new Map<SessionId, AgentHandle>()
+  const releasing = new Map<SessionId, Promise<void>>()
 
   function configure(scoped: Context) {
     installModelSelection(scoped)
@@ -82,31 +82,37 @@ export function sideAgents(ctx: Context, permissionOf: (id: string) => Permissio
       throw new Error('主会话已更换，请重新打开侧聊')
     }
 
-    const events = await readObservedEvents(cut)
+    const limit = cut.persistedEventCount ?? SessionLogOffset(cut.cursor + 1)
+    const events = await cut.data.readEvents(SessionLogOffset(0), limit)
     const lastHeaderSeq = lastRequestHeaderSeq(events)
     const boundary = forkBoundary(events, lastHeaderSeq)
-    const seed = boundary !== undefined ? buildForkSeed(events, boundary) : []
-    const inheritedEventCount = SessionLogOffset(boundary !== undefined ? boundary + 1 : 0)
     const teamEnabled =
       lastHeaderSeq !== undefined
         ? teamEnabledAtHeader(events, cut.inheritedEventCount, lastHeaderSeq)
-        : undefined
+        : ctx.get('agentTeams')
+          ? false
+          : undefined
     const fallback = parent.model.current() ?? ctx.agentDefaultModel.currentSelection()
     const presets = parent.ctx.get('agentPresets')
     const agentPreset = presets?.composedPreset(parent.ctx)
 
-    const handle = await ctx.agents.create({
-      sessionId: id,
-      seed,
-      inheritedEventCount,
+    const meta = {
+      cwd: parent.session.header.cwd,
+      origin: 'side' as const,
+      agentPreset,
+      ...(lastHeaderSeq !== undefined && { parentSession: parent.id }),
+    }
+    const data =
+      boundary !== undefined
+        ? await cut.data.fork(id, { at: boundary, meta })
+        : await ctx.sessionData.create(
+            id,
+            { ...meta, isSeeded: true },
+            { seed: [], inheritedEventCount: SessionLogOffset(0) },
+          )
+
+    const handle = await ctx.agents.createFromData(data, {
       agentOptions: fallback,
-      meta: {
-        cwd: parent.session.header.cwd,
-        origin: 'side',
-        agentPreset,
-        isSeeded: true,
-        ...(lastHeaderSeq !== undefined && { parentSession: parent.id }),
-      },
       setup(scoped, agent) {
         agent.inbox.clear()
         configure(scoped)
@@ -154,14 +160,29 @@ export function sideAgents(ctx: Context, permissionOf: (id: string) => Permissio
   }
 
   async function release(id: SessionId, flushTo?: SessionStore) {
+    const pending = releasing.get(id)
+    if (pending) return pending
     const handle = handles.get(id)
     if (!handle) {
       if (ctx.agents.get(id)) throw new Error('侧聊正被其他操作占用')
       return
     }
-    if (flushTo) await flushTo.flush(handle.agent.session)
-    await handle.dispose()
-    handles.delete(id)
+    const task = (async () => {
+      try {
+        if (flushTo) await flushTo.flush(handle.agent.session)
+      } finally {
+        try {
+          await handle.dispose()
+        } finally {
+          if (handles.get(id) === handle) handles.delete(id)
+        }
+      }
+    })()
+    const tracked = task.finally(() => {
+      if (releasing.get(id) === tracked) releasing.delete(id)
+    })
+    releasing.set(id, tracked)
+    return tracked
   }
 
   return {

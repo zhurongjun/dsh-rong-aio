@@ -1,4 +1,3 @@
-export type Scope = 'user' | 'workspace'
 export type Source = 'session' | 'parent' | 'none'
 
 interface PromptSnapshot {
@@ -26,7 +25,6 @@ export interface FrozenSession {
 
 export interface CatalogPrompt extends Prompt {
   file: string
-  scope: Scope
   revision: string
   conflict: boolean
 }

@@ -1,10 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { readObservedEvents } from '../../../host/dsh-adapter.ts'
 import { isSideSession } from '../shared/protocol.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'rong-side-instructions': { kind: 'rong-side-instructions'; form: 'notice'; summary: string }
     'rong-side-boundary': { kind: 'rong-side-boundary'; form: 'notice'; summary: string }

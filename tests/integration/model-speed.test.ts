@@ -122,10 +122,9 @@ test('并行会话各自使用已选速度；标题生成和其他模型的请�
   assert.deepEqual(mismatch.payload, { model: 'other', messages })
 })
 
-test('Agent Team 默认对新建、复用与未开轮空白顶层主会话启用，不覆盖已关闭状态、历史对话、子会话与侧聊', async (t) => {
+test('模型选择器交由原生 TeamService 控制默认开关，读取速度不唤醒冷会话且原生删除同步清理速度', async (t) => {
   const f = await runtime(t, { side: true })
   const persistedBlank = await storedSession(f, 'persisted-blank')
-  const persistedBlankResume = await storedSession(f, 'persisted-blank-resume')
   const persistedHistory = await storedSession(f, 'persisted-history', undefined, '历史首轮消息')
 
   f.ctx.provide(
@@ -135,34 +134,22 @@ test('Agent Team 默认对新建、复用与未开轮空白顶层主会话启用
         agent.session.header.parentSession ? f.getAgent(agent.session.header.parentSession) : agent,
     } as never,
   )
-  await f.ctx.plugin(TeamService as Parameters<typeof f.ctx.plugin>[0])
+  await f.ctx.plugin(TeamService as Parameters<typeof f.ctx.plugin>[0], {
+    defaultEnabled: false,
+  })
 
-  assert.equal(f.ctx.agentTeams.isEnabled(f.agent), true)
+  // 不再强制开启新空白会话的 Agent Team，交由宿主原生 defaultEnabled 决定。
+  assert.equal(f.ctx.agentTeams.isEnabled(f.agent), false)
 
   const fresh = await f.ctx.agents.create({
     sessionId: 'fresh-main' as SessionId,
     meta: { cwd: f.workspace },
     agentOptions: f.route,
   })
-  assert.equal(f.ctx.agentTeams.isEnabled(fresh.agent), true)
+  assert.equal(f.ctx.agentTeams.isEnabled(fresh.agent), false)
 
-  const child = await f.ctx.agents.create({
-    sessionId: 'fresh-sub' as SessionId,
-    meta: { cwd: f.workspace, parentSession: fresh.agent.id, origin: 'subagent' },
-    agentOptions: f.route,
-  })
-  assert.equal(
-    child.agent.session.ownEvents().some((event) => event.type === 'team/mode'),
-    false,
-  )
-
-  const blankResumed = await f.ctx.agents.resume({
-    resumeSessionId: persistedBlankResume.target.id as SessionId,
-    agentOptions: f.route,
-  })
-  assert.equal(f.ctx.agentTeams.isEnabled(blankResumed.agent), true)
-
-  const coldWake = await f.request(
+  // 读取冷会话的速度档位不应自动唤醒或创建活体 Agent。
+  const coldRead = await f.request(
     'rong-aio.speed?' +
       new URLSearchParams({
         sessionId: persistedBlank.target.id,
@@ -170,28 +157,39 @@ test('Agent Team 默认对新建、复用与未开轮空白顶层主会话启用
         model: f.route.model,
       }),
   )
-  assert.equal(coldWake.status, 200)
-  assert.equal(f.ctx.agentTeams.isEnabled(f.getAgent(persistedBlank.target.id)), true)
+  assert.equal(coldRead.status, 200)
+  assert.equal(f.ctx.agents.get(persistedBlank.target.id as SessionId), undefined)
 
-  const historyResumed = await f.ctx.agents.resume({
-    resumeSessionId: persistedHistory.target.id as SessionId,
-    agentOptions: f.route,
-  })
-  assert.equal(f.ctx.agentTeams.isEnabled(historyResumed.agent), false)
+  // 原生 workspaceRegistry.deleteSession 触发 workspace/session-deleted 时应清理已保存的速度档位。
+  const speedQuery = {
+    sessionId: persistedHistory.target.id,
+    provider: f.route.provider,
+    model: f.route.model,
+  }
+  assert.equal((await f.request('rong-aio.speed', { ...speedQuery, mode: 'fast' })).status, 200)
+  assert.equal(
+    (
+      (await (await f.request('rong-aio.speed?' + new URLSearchParams(speedQuery))).json()) as {
+        mode: string
+      }
+    ).mode,
+    'fast',
+  )
 
-  await f.ctx.agentTeams.setEnabled(fresh.agent, false)
-  assert.equal(f.ctx.agentTeams.isEnabled(fresh.agent), false)
-  await f.enable('rong-aio-model-selector', false)
-  await f.enable('rong-aio-model-selector', true)
-  assert.equal(f.ctx.agentTeams.isEnabled(fresh.agent), false)
+  await f.ctx.workspaceRegistry.deleteSession(persistedHistory.target.id as SessionId)
+  // workspace/session-deleted 由 WorkspaceRegistry 异步广播，等待微任务/宏任务队列完成清理。
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(
+    (
+      (await (await f.request('rong-aio.speed?' + new URLSearchParams(speedQuery))).json()) as {
+        mode: string
+      }
+    ).mode,
+    'standard',
+  )
 
-  await fresh.dispose()
-  const reopenedOff = await f.ctx.agents.resume({
-    resumeSessionId: 'fresh-main' as SessionId,
-    agentOptions: f.route,
-  })
-  assert.equal(f.ctx.agentTeams.isEnabled(reopenedOff.agent), false)
-
+  // 显式开启后，空白父会话的侧聊不启用团队模式；即使原生 defaultEnabled 为 true，新根会话自动开启而侧聊仍保持关闭。
+  await f.ctx.agentTeams.setEnabled(f.agent, true)
   const draftRes = await f.request('rong-aio.side', {
     parent: f.agent.id,
     action: 'draft',
@@ -206,11 +204,48 @@ test('Agent Team 默认对新建、复用与未开轮空白顶层主会话启用
   })
   const { id: sideId } = (await sideRes.json()) as { id: string }
   await f.getAgent(sideId).whenIdle()
-  assert.equal(
-    f
-      .getAgent(sideId)
-      .session.ownEvents()
-      .some((event) => event.type === 'team/mode'),
-    false,
+  assert.equal(f.ctx.agentTeams.isEnabled(f.getAgent(sideId)), false)
+
+  const fDefaultOn = await runtime(t, { side: true })
+  fDefaultOn.ctx.provide(
+    'subagents' as never,
+    {
+      rootOf: (agent: { session: { header: { parentSession?: SessionId } } }) =>
+        agent.session.header.parentSession
+          ? fDefaultOn.getAgent(agent.session.header.parentSession)
+          : agent,
+    } as never,
   )
+  await fDefaultOn.ctx.plugin(TeamService as Parameters<typeof fDefaultOn.ctx.plugin>[0], {
+    defaultEnabled: true,
+  })
+
+  const defaultOnRoot = await fDefaultOn.ctx.agents.create({
+    sessionId: 'default-on-root' as SessionId,
+    meta: { cwd: fDefaultOn.workspace },
+    agentOptions: fDefaultOn.route,
+  })
+  assert.equal(fDefaultOn.ctx.agentTeams.isEnabled(defaultOnRoot.agent), true)
+
+  const blankParentDraft = (
+    (await (
+      await fDefaultOn.request('rong-aio.side', {
+        parent: defaultOnRoot.agent.id,
+        action: 'draft',
+      })
+    ).json()) as { fork: Record<string, unknown> }
+  ).fork
+  const defaultOnSideId = (
+    (await (
+      await fDefaultOn.request('rong-aio.side', {
+        ...blankParentDraft,
+        action: 'create',
+        key: randomUUID(),
+        text: '默认开启团队时的空白父侧聊',
+        permission: 'read',
+      })
+    ).json()) as { id: string }
+  ).id
+  await fDefaultOn.getAgent(defaultOnSideId).whenIdle()
+  assert.equal(fDefaultOn.ctx.agentTeams.isEnabled(fDefaultOn.getAgent(defaultOnSideId)), false)
 })

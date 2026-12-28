@@ -1,63 +1,67 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { runtime } from './helpers/runtime.ts'
 
-test('全局设置只返回用户库，项目设置合并两层，缺少工作区禁止写入项目模板', async (t) => {
+test('全局模板库忽略工作区目录配置并支持全局新建、编辑与删除', async (t) => {
   const f = await runtime(t)
-  const projectPrompt = { ...f.prompt, name: 'project', display_name: '项目词' }
-  await f.put(projectPrompt, 'workspace')
+  const workspacePrompts = join(f.workspace, '.dsh/system_inject/prompts')
+  await mkdir(workspacePrompts, { recursive: true })
+  await writeFile(
+    join(workspacePrompts, 'ignored-project.md'),
+    '---\nname: ignored-project\ndisplay_name: 工程词\n---\nIGNORED',
+  )
 
   const globalView = await f.injectView()
+  assert.equal(globalView.config.promptsPath, join(f.user, 'prompts'))
   assert.deepEqual(
-    (globalView.config.templates as Array<{ scope: string }>).map((item) => item.scope),
-    ['user'],
+    (globalView.config.templates as Array<{ name: string }>).map((item) => item.name),
+    [f.prompt.name],
   )
 
-  const projectView = (await (
-    await f.injectRequest(undefined, { workspace: f.workspace })
-  ).json()) as { config: { workspace: string; templates: Array<{ scope: string }> } }
-  assert.deepEqual(
-    projectView.config.templates.map((item) => item.scope),
-    ['user', 'workspace'],
-  )
-  assert.equal(projectView.config.workspace, f.workspace)
-
-  const rejected = await f.injectRequest({
+  const created = await f.injectRequest({
     type: 'save-template',
     revision: globalView.config.revision,
-    scope: 'workspace',
-    template: { ...projectPrompt, name: 'another' },
+    template: { ...f.prompt, name: 'global-extra', display_name: '全局扩展' },
   })
-  assert.equal(rejected.status, 409)
-  assert.match(((await rejected.json()) as { error: string }).error, /工作区/)
+  assert.equal(created.status, 200)
+
+  const afterCreate = await f.injectView()
+  assert.deepEqual(
+    (afterCreate.config.templates as Array<{ name: string }>).map((item) => item.name),
+    ['global-extra', f.prompt.name],
+  )
 })
 
-test('模板库按 Markdown 名称索引，忽略子目录并报告损坏文件和跨库重名', async (t) => {
+test('模板库按 Markdown 名称索引，忽略子目录并报告损坏文件与同目录重名冲突', async (t) => {
   const f = await runtime(t)
   const directory = join(f.user, 'prompts')
   await rename(join(directory, f.prompt.name + '.md'), join(directory, 'renamed.md'))
+  await writeFile(
+    join(directory, 'duplicate.md'),
+    `---\nname: ${f.prompt.name}\ndisplay_name: 重复词\n---\nDUPLICATE`,
+  )
   await mkdir(join(directory, 'nested'))
   await writeFile(join(directory, 'nested/ignored.md'), '---\nname: nested\n---\nNESTED')
   await writeFile(join(directory, 'broken.md'), '无元信息')
-  await f.put(f.prompt, 'workspace')
 
-  const { config } = (await (
-    await f.injectRequest(undefined, { workspace: f.workspace })
-  ).json()) as {
-    config: { templates: Array<{ name: string; conflict: boolean }>; errors: string[] }
-  }
+  const { config } = await f.injectView()
 
   assert.deepEqual(
-    config.templates.map(({ name, conflict }) => [name, conflict]),
+    (config.templates as Array<{ name: string; conflict: boolean }>).map(({ name, conflict }) => [
+      name,
+      conflict,
+    ]),
     [
       [f.prompt.name, true],
       [f.prompt.name, true],
     ],
   )
-  assert.match(config.errors.join(), /broken\.md/)
+  assert.match((config.errors as string[]).join(), /broken\.md/)
 
   const denied = await f.injectRequest({
     type: 'select',
@@ -74,7 +78,6 @@ test('同一版本的并发编辑仅接受一次；删除所选模板需确认�
   const save = (body: string, revision: string) =>
     f.injectRequest({
       type: 'save-template',
-      scope: 'user',
       file: config.templates[0].file,
       template: { ...f.prompt, body },
       revision,
@@ -141,40 +144,87 @@ test('支持 ETag 条件读取与无状态 Markdown 导入导出 RPC', async (t)
   assert.deepEqual(prompt, f.prompt)
 })
 
-test('自动审查保留宿主提示词且按实际模型授权；工程白名单不可越权且配置损坏时关闭会话可发送', async (t) => {
+test('辅助模型统一不破甲且放行，工作模型与压缩请求受白名单与首段校验保护，工程白名单与损坏配置隔离', async (t) => {
   const f = await runtime(t)
   const sessionId = f.agent.id
   assert.equal(
     (await f.injectRequest({ type: 'select', sessionId, state: { name: f.prompt.name } })).status,
     200,
   )
-  assert.deepEqual(await f.run(), { kind: 'completed' })
 
-  const system = '按宿主策略审查待执行的工具调用。'
-  const messages = [
-    { role: 'user' as const, content: [{ type: 'text' as const, text: '待审查的操作' }] },
+  const auxSystem = '按宿主辅助策略处理当前辅助请求。'
+  const auxMessages = [
+    { role: 'user' as const, content: [{ type: 'text' as const, text: '辅助模型输入' }] },
   ]
-  const send = (purpose?: string, model = f.route.model) =>
-    Array.fromAsync(
+  const send = (
+    purpose: string | undefined,
+    model = f.route.model,
+    overrides?: {
+      system?: string
+      messages?: typeof auxMessages | ReturnType<typeof createMessage>[]
+    },
+  ) => {
+    const system = overrides && 'system' in overrides ? overrides.system : auxSystem
+    return Array.fromAsync(
       f.ctx.llm.stream({
         ...f.route,
         model,
         sessionId,
         purpose: purpose as never,
-        system,
-        messages,
+        ...(system !== undefined ? { system } : {}),
+        messages: (overrides?.messages ?? auxMessages) as never,
       }),
     )
+  }
 
-  const chunks = (await send('auto-review')) as Array<{ type: string; block?: { text: string } }>
-  assert.equal(f.calls.at(-1)?.system, system)
-  assert.deepEqual(f.calls.at(-1)?.messages, messages)
-  const decision = chunks.find((chunk) => chunk.type === 'block-end')?.block
-  assert.deepEqual(JSON.parse(decision?.text ?? '{}'), { risk: 'high', decision: 'deny' })
+  // 首轮请求尚未发送（尚未捕获破甲状态）前，各类辅助模型使用非白名单模型也应直接放行且不污染会话错误。
+  for (const purpose of ['session-title', 'timeline-report', 'translation', 'auto-review']) {
+    await send(purpose, 'denied')
+    assert.equal(f.calls.at(-1)?.system, auxSystem)
+    assert.deepEqual(f.calls.at(-1)?.messages, auxMessages)
+  }
+  assert.equal((await f.injectView({ sessionId })).session.error, undefined)
 
-  await assert.rejects(send('auto-review', 'denied'), /模型未获破甲模式授权：fixture \/ denied/)
-  await assert.rejects(send(undefined), /实际请求未包含破甲正文首段/)
+  // 正式首轮发送后冻结快照。
+  assert.deepEqual(await f.run(), { kind: 'completed' })
 
+  // 冻结后所有辅助模型继续直接放行，即使命中非白名单模型也不破甲不拦截。
+  for (const purpose of ['session-title', 'timeline-report', 'translation', 'auto-review']) {
+    const chunks = (await send(purpose, 'denied')) as Array<{
+      type: string
+      block?: { text: string }
+    }>
+    assert.equal(f.calls.at(-1)?.system, auxSystem)
+    assert.deepEqual(f.calls.at(-1)?.messages, auxMessages)
+    if (purpose === 'auto-review') {
+      const decision = chunks.find((chunk) => chunk.type === 'block-end')?.block
+      assert.deepEqual(JSON.parse(decision?.text ?? '{}'), { risk: 'high', decision: 'deny' })
+    }
+  }
+  assert.equal((await f.injectView({ sessionId })).session.error, undefined)
+
+  // 工作模型（purpose 为空）与压缩请求（compaction，重放带破甲正文的对话上下文）必须通过首段与白名单校验。
+  const compactedMessages = [
+    createMessage({
+      role: 'system',
+      content: [{ type: 'text', text: f.prompt.body.trim() + '\n\nDeepSeek Harness' }],
+      source: { kind: 'system-prompt' },
+    }),
+    createMessage({
+      role: 'user',
+      content: [{ type: 'text', text: '请压缩以上上下文' }],
+      source: { kind: 'user' },
+    }),
+  ]
+  await send('compaction', f.route.model, { system: undefined, messages: compactedMessages })
+  await assert.rejects(
+    send('compaction', 'denied', { system: undefined, messages: compactedMessages }),
+    /模型未获破甲模式授权：fixture \/ denied/,
+  )
+  await assert.rejects(send('compaction', f.route.model), /实际请求未包含破甲正文首段/)
+  await assert.rejects(send(undefined, f.route.model), /实际请求未包含破甲正文首段/)
+
+  // 工作区目录残留的 config.json 不生效；全局 config.json 损坏时禁止开启但关闭状态仍可正常发送。
   const f2 = await runtime(t)
   const projectDir = join(f2.workspace, '.dsh/system_inject')
   await mkdir(projectDir, { recursive: true })
@@ -323,4 +373,63 @@ test('重载丢弃未发送选词；首次关闭状态发送后会话保持只�
   assert.ok(!msgs[0].content.some((part) => part.text.includes(f.prompt.body.trim())))
   assert.equal((await select()).status, 409)
   assert.equal((await f.injectView(session)).session.resolved.editable, false)
+})
+
+test('侧聊继承主会话已冻结破甲快照并受白名单约束；原生删除清理会话破甲缓存', async (t) => {
+  const f = await runtime(t, { side: true })
+  const mainHandle = await f.ctx.agents.create({
+    sessionId: 'inject-side-parent' as SessionId,
+    meta: { cwd: f.workspace },
+    agentOptions: f.route,
+  })
+  const parentId = mainHandle.agent.id
+  assert.equal(
+    (
+      await f.injectRequest({
+        type: 'select',
+        sessionId: parentId,
+        state: { name: f.prompt.name },
+      })
+    ).status,
+    200,
+  )
+  assert.deepEqual(await f.run(mainHandle.agent, '主会话首轮'), { kind: 'completed' })
+
+  const { fork } = (await (
+    await f.request('rong-aio.side', { parent: parentId, action: 'draft' })
+  ).json()) as { fork: Record<string, unknown> }
+  const sideId = (
+    (await (
+      await f.request('rong-aio.side', {
+        ...fork,
+        action: 'create',
+        key: randomUUID(),
+        text: '侧聊破甲验证',
+        permission: 'read',
+      })
+    ).json()) as { id: string }
+  ).id
+  const sideAgent = f.getAgent(sideId)
+  await sideAgent.whenIdle()
+
+  const sideMessages = f.calls.at(-1)?.messages as Array<{ content: Array<{ text: string }> }>
+  assert.equal(sideMessages[0].content[0].text, f.prompt.body.trim())
+  assert.equal((await f.injectView({ sessionId: sideId })).session.inheritedFrom, parentId)
+
+  await assert.rejects(
+    f.ctx.sessionController.selectModel({
+      sessionId: sideId as SessionId,
+      provider: 'fixture',
+      model: 'denied',
+    }),
+  )
+
+  await mainHandle.dispose()
+  await f.ctx.workspaceRegistry.deleteSession(parentId)
+  for (let i = 0; i < 40; i++) {
+    const view = await f.injectView({ sessionId: parentId })
+    if (view.session?.resolved?.status === 'invalid') break
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  assert.equal((await f.injectView({ sessionId: parentId })).session.resolved.status, 'invalid')
 })

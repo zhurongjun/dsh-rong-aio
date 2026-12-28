@@ -3,20 +3,18 @@ import {
   Button,
   Input,
   IconChevronLeftOutlineRegular,
+  PathLabel,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ConfirmModal } from '../../../client/ConfirmModal.tsx'
-import type { Command, ConfigView } from '../shared/protocol.ts'
-import { validatePromptInput, type Prompt, type Scope } from '../shared/state.ts'
+import type { Command } from '../shared/protocol.ts'
+import { validatePromptInput, type Prompt } from '../shared/state.ts'
 import { ImpactConfirmDialog } from './Dialogs.tsx'
-import { ScopeChoice } from './ScopeChoice.tsx'
 
 export function PromptEditor({
   initial,
-  initialScope,
   file,
   revision,
-  workspace,
-  paths,
+  promptsPath,
   saving,
   references,
   onSave,
@@ -24,11 +22,9 @@ export function PromptEditor({
   onError,
 }: {
   initial: Prompt
-  initialScope: Scope
   file?: string
   revision: string
-  workspace: string
-  paths: ConfigView['paths']
+  promptsPath: string
   saving: boolean
   references: Record<string, string[]>
   onSave: (command: Extract<Command, { type: 'save-template' }>) => Promise<boolean>
@@ -36,12 +32,10 @@ export function PromptEditor({
   onError: (message: string) => void
 }) {
   const [draft, setDraft] = useState<Prompt>(() => ({ ...initial }))
-  const [scope, setScope] = useState<Scope>(initialScope)
   const [discarding, setDiscarding] = useState(false)
   const [confirmRename, setConfirmRename] = useState(false)
 
   const dirty =
-    scope !== initialScope ||
     draft.name !== initial.name ||
     draft.display_name !== initial.display_name ||
     draft.description !== initial.description ||
@@ -67,7 +61,6 @@ export function PromptEditor({
       await onSave({
         type: 'save-template',
         revision,
-        scope,
         file,
         template: parsed,
         confirmed,
@@ -102,13 +95,12 @@ export function PromptEditor({
       </div>
       <div className="rong-inject-editor-layout">
         <div className="rong-inject-editor-meta">
-          <ScopeChoice
-            disabled={saving || !!file}
-            value={scope}
-            workspace={workspace}
-            onChange={setScope}
-            path={file ?? paths[scope] ?? ''}
-          />
+          <div className="rong-inject-field">
+            <span>保存位置</span>
+            <small>
+              <PathLabel path={file ?? promptsPath} />
+            </small>
+          </div>
           <label className="rong-inject-field">
             短标识（name）
             <Input

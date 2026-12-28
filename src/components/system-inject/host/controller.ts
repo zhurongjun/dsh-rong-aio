@@ -38,19 +38,15 @@ export class Controller {
     return new Error(text, { cause: error })
   }
 
-  async context(workspace = '') {
-    const [user, catalog] = await Promise.all([this.configs.read(), this.catalog.scan(workspace)])
+  async context() {
+    const [user, catalog] = await Promise.all([this.configs.read(), this.catalog.scan()])
     const errors = [user.error, ...catalog.errors].filter((item): item is string => !!item)
 
     const config: ConfigView = {
-      revision: fingerprint(JSON.stringify([workspace, user.revision, catalog.revision, errors])),
-      workspace,
+      revision: fingerprint(JSON.stringify([user.revision, catalog.revision, errors])),
       templates: catalog.prompts,
       whitelist: user.value.whitelist,
-      paths: {
-        user: this.paths.prompts('user'),
-        ...(workspace ? { workspace: this.paths.prompts('workspace', workspace) } : {}),
-      },
+      promptsPath: this.paths.prompts(),
       errors,
     }
     return { config, user }
@@ -84,22 +80,21 @@ export class Controller {
     const config =
       entry.frozen || entry.loadError || entry.candidate || entry.state.name === null
         ? undefined
-        : (await this.context(entry.meta.cwd)).config
+        : (await this.context()).config
     return { config, resolved: this.resolve(config, entry) }
   }
 
-  async view(id?: string, workspace = '') {
+  async view(id?: string) {
     const entry = id ? this.sessions.get(id) : undefined
-    if (!entry) return { config: (await this.context(workspace)).config }
+    if (!entry) return { config: (await this.context()).config }
 
     const config =
       entry.eligible && !entry.candidate && !entry.loadError
-        ? (await this.context(entry.meta.cwd)).config
+        ? (await this.context()).config
         : undefined
 
     const session: SessionView = {
       sessionId: entry.meta.id,
-      workspace: entry.meta.cwd ?? '',
       inheritedFrom: entry.frozen?.inherited_from,
       resolved: this.resolve(config, entry),
       busy: entry.busy,
@@ -198,14 +193,14 @@ export class Controller {
 
         const body = this.body(id)
         if (!entry.frozen && body) {
-          const { config } = await this.context(entry.meta.cwd)
+          const { config } = await this.context()
           if (entry.candidate?.revision !== config.revision) {
             throw new Error('破甲词或白名单在请求准备期间发生变化，请重新发送')
           }
         }
 
         await this.authorize(this.resolve(undefined, entry), request)
-        if (request.purpose !== 'auto-review' && body && !prefixMatches(system, body)) {
+        if (body && !prefixMatches(system, body)) {
           throw new Error(
             '实际请求未包含破甲正文首段。当前完整系统预设或其他扩展不兼容，已阻止发送。',
           )
@@ -228,7 +223,7 @@ export class Controller {
       }
 
       if (entry.frozen || entry.candidate?.resolved.status === 'off') await executeAdmit()
-      else await withFileLocks(this.paths.locks(entry.meta.cwd), executeAdmit)
+      else await withFileLocks(this.paths.locks(), executeAdmit)
     })
   }
 
@@ -238,8 +233,7 @@ export class Controller {
       if (!entry.eligible || entry.busy) throw new Error('会话已冻结或正在发送，不能改选')
       if (entry.loadError) throw new Error(entry.loadError)
 
-      const config =
-        command.state.name === null ? undefined : (await this.context(entry.meta.cwd)).config
+      const config = command.state.name === null ? undefined : (await this.context()).config
       const candidate = this.resolve(config, { ...entry, state: command.state })
       await this.authorize(candidate, () => this.selectedRoute(command.sessionId))
     } catch (error) {
@@ -253,7 +247,6 @@ export class Controller {
   private async applyTemplateCommand(
     command: Extract<Command, { type: 'save-template' | 'delete-template' }>,
     config: ConfigView,
-    workspace: string,
   ) {
     const previous = command.file
       ? config.templates.find((item) => item.file === command.file)
@@ -275,23 +268,19 @@ export class Controller {
       return
     }
 
-    if (previous && previous.scope !== command.scope) {
-      throw new Error('编辑已有破甲词时不能更改存储位置')
-    }
     if (
       config.templates.some(
         (item) => item.file !== previous?.file && item.name === command.template.name,
       )
     ) {
-      throw new Error('同名破甲词已存在，不能覆盖或跨层遮蔽')
+      throw new Error('同名破甲词已存在，不能覆盖')
     }
 
-    const file =
-      previous?.file ?? this.paths.newPrompt(command.scope, workspace, command.template.name)
+    const file = previous?.file ?? this.paths.newPrompt(command.template.name)
     await writeVersion(file, exportMarkdown(command.template), previous?.revision ?? 'missing')
   }
 
-  async command(command: Command, workspace = ''): Promise<void> {
+  async command(command: Command): Promise<void> {
     await this.queue.run(async () => {
       if (command.type === 'acknowledge-error') {
         const entry = this.sessions.get(command.sessionId)
@@ -304,8 +293,8 @@ export class Controller {
         return
       }
 
-      await withFileLocks(this.paths.locks(workspace), async () => {
-        const { config, user } = await this.context(workspace)
+      await withFileLocks(this.paths.locks(), async () => {
+        const { config, user } = await this.context()
         if (config.revision !== command.revision) {
           throw new Error('文件已在其他窗口或编辑器中修改，请刷新后重试')
         }
@@ -323,7 +312,7 @@ export class Controller {
           return
         }
 
-        await this.applyTemplateCommand(command, config, workspace)
+        await this.applyTemplateCommand(command, config)
       })
     })
   }

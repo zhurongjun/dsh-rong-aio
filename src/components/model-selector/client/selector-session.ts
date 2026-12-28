@@ -11,6 +11,7 @@ export interface TeamSelection {
   ready: boolean
   needsConfirmation: boolean
   selectEnabled(enabled: boolean): Promise<RemoteResult<void>>
+  rememberDefault(enabled: boolean): Promise<boolean>
 }
 
 export interface TeamInteraction {
@@ -34,6 +35,16 @@ function createTeamStore(reportError: (message: string) => void, isMounted: () =
       const result = await team.selectEnabled(enabled)
       if (!result.ok) throw new Error(result.error.message)
       if (isMounted()) store.setState({ rawConfirming: false })
+      try {
+        const savedDefault = await team.rememberDefault(enabled)
+        if (!savedDefault && isMounted()) {
+          reportError('已更新当前会话的 Agent Team，但未能保存新会话默认值')
+        }
+      } catch {
+        if (isMounted()) {
+          reportError('已更新当前会话的 Agent Team，但未能保存新会话默认值')
+        }
+      }
     } catch (error) {
       if (isMounted()) reportError(`Agent Team 设置失败：${errorMessage(error, String(error))}`)
     } finally {

@@ -48,7 +48,11 @@ export async function listSessions(
 
   const workspaces = ctx.workspaceRegistry.list()
   const bySession = new Map(workspaces.flatMap((w) => w.sessionIds.map((id) => [id, w] as const)))
-  const byPath = new Map(workspaces.map((w) => [w.path, w]))
+  const byPath = new Map<string, (typeof workspaces)[number]>()
+  for (const w of workspaces) {
+    const mainDir = ctx.workspaceRegistry.environments.mainDirectory(w.defaultEnvironmentId)
+    if (!byPath.has(mainDir)) byPath.set(mainDir, w)
+  }
   const order = new Map<string, number>(workspaces.map((w, index) => [w.id, index]))
   const archivedSet = new Set(ctx.workspaceRegistry.archivedSessionIds)
   const desktopAvailable = ctx.get('desktopFiles')?.canOpen?.() ?? false

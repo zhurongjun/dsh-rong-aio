@@ -20,9 +20,8 @@ export async function fixture() {
   await mkdir(workspace)
   await mkdir(user, { recursive: true })
 
-  async function put({ body, ...metadata } = prompt, scope = 'user') {
-    const base = scope === 'user' ? user : join(workspace, '.dsh/system_inject')
-    const directory = join(base, 'prompts')
+  async function put({ body, ...metadata } = prompt) {
+    const directory = join(user, 'prompts')
     await mkdir(directory, { recursive: true })
     const file = join(directory, metadata.name + '.md')
     await writeFile(file, `---\n${stringify(metadata)}---\n${body}`)

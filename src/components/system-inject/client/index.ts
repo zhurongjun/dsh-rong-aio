@@ -14,7 +14,6 @@ import css from './styles.css'
 
 const SETTINGS_ID = 'rong-aio-system-inject'
 const MAX_IDLE_SESSION_STORES = 32
-const MAX_IDLE_SETTINGS_STORES = 8
 
 export const inject = ['slots', 'sessions', 'conversation']
 
@@ -61,20 +60,16 @@ function createBoundedStorePool(
 }
 
 export function apply(ctx: Context): void {
-  const settingsPool = createBoundedStorePool(MAX_IDLE_SETTINGS_STORES, (workspace, onRelease) =>
-    createInjectStore(undefined, workspace, onRelease),
-  )
+  const settingsStore = createInjectStore()
   const sessionPool = createBoundedStorePool(MAX_IDLE_SESSION_STORES, (sessionId, onRelease) =>
-    createInjectStore(sessionId, '', onRelease, (reason) =>
+    createInjectStore(sessionId, onRelease, (reason) =>
       ctx.conversation.blocks.set(sessionId as SessionId, reason ? { reason } : undefined),
     ),
   )
 
-  const settingsFor = (workspace = '') => settingsPool.get(workspace)
-
   mountStyle(ctx, 'dsh-rong-aio-system-inject', css)
   ctx.effect(() => () => {
-    settingsPool.disposeAll()
+    settingsStore.dispose()
     sessionPool.disposeAll()
   })
 
@@ -87,7 +82,7 @@ export function apply(ctx: Context): void {
         inject(sessionId) {
           return {
             store: sessionPool.get(sessionId),
-            settingsFor,
+            settingsStore,
             available: ctx.sessions.subagentAddress(sessionId) === undefined,
           }
         },
@@ -99,7 +94,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('settings.section', () =>
     ctx.slots.register(
       { name: 'settings.section', id: SETTINGS_ID, order: 60, label: '破甲模式' },
-      () => createElement(Settings, { store: settingsFor() }),
+      () => createElement(Settings, { store: settingsStore }),
     ),
   )
 

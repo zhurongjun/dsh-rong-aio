@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fingerprint } from '../../../host/http.ts'
 import { errorMessage } from '../../../shared/error.ts'
-import type { CatalogPrompt, Prompt, Scope } from '../shared/state.ts'
+import type { CatalogPrompt, Prompt } from '../shared/state.ts'
 import { missing, readVersion } from './files.ts'
 import { importMarkdown } from './markdown.ts'
 import type { Paths } from './paths.ts'
@@ -12,11 +12,7 @@ export class PromptCatalog {
 
   constructor(private readonly paths: Paths) {}
 
-  private async readPromptEntry(
-    file: string,
-    scope: Scope,
-    versions: string[],
-  ): Promise<CatalogPrompt> {
+  private async readPromptEntry(file: string, versions: string[]): Promise<CatalogPrompt> {
     const version = await readVersion(file)
     versions.push(file, version.revision)
     if (version.text === undefined) throw new Error('扫描期间文件被删除，请刷新')
@@ -34,33 +30,28 @@ export class PromptCatalog {
     }
 
     if (parsed.error || !parsed.prompt) throw new Error(parsed.error ?? '无法解析破甲词')
-    return { ...parsed.prompt, file, scope, revision: version.revision, conflict: false }
+    return { ...parsed.prompt, file, revision: version.revision, conflict: false }
   }
 
-  async scan(
-    workspace = '',
-  ): Promise<{ prompts: CatalogPrompt[]; errors: string[]; revision: string }> {
+  async scan(): Promise<{ prompts: CatalogPrompt[]; errors: string[]; revision: string }> {
     const prompts: CatalogPrompt[] = []
     const errors: string[] = []
     const versions: string[] = []
-    const scopes: Scope[] = workspace ? ['user', 'workspace'] : ['user']
+    const directory = this.paths.prompts()
 
-    for (const scope of scopes) {
-      const directory = this.paths.prompts(scope, workspace)
-      try {
-        const entries = await readdir(directory, { withFileTypes: true })
-        for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-          if (!entry.name.toLowerCase().endsWith('.md') || entry.isDirectory()) continue
-          const file = join(directory, entry.name)
-          try {
-            prompts.push(await this.readPromptEntry(file, scope, versions))
-          } catch (error) {
-            errors.push(`${file}：${errorMessage(error, String(error))}`)
-          }
+    try {
+      const entries = await readdir(directory, { withFileTypes: true })
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!entry.name.toLowerCase().endsWith('.md') || entry.isDirectory()) continue
+        const file = join(directory, entry.name)
+        try {
+          prompts.push(await this.readPromptEntry(file, versions))
+        } catch (error) {
+          errors.push(`${file}：${errorMessage(error, String(error))}`)
         }
-      } catch (error) {
-        if (!missing(error)) errors.push(`${directory}：${errorMessage(error, String(error))}`)
       }
+    } catch (error) {
+      if (!missing(error)) errors.push(`${directory}：${errorMessage(error, String(error))}`)
     }
 
     const counts = new Map<string, number>()

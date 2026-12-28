@@ -26,7 +26,11 @@ import { TeamDisableDialog } from './HeaderControls.tsx'
 import { createSelectorSession, type TeamSelection } from './selector-session.ts'
 
 export type TeamCapability =
-  { setEnabled: Context['remote']['agentTeams']['setEnabled'] } | undefined
+  | {
+      setEnabled: Context['remote']['agentTeams']['setEnabled']
+      rememberDefault(enabled: boolean): Promise<boolean>
+    }
+  | undefined
 
 export interface SelectorInjected extends Omit<ModelSelectInjected, 'resolveText'> {
   teamCommands: StoreApi<{ capability: TeamCapability }>
@@ -37,7 +41,7 @@ export function ModelSelectorSlot(
 ) {
   'use no memo'
 
-  const command = useStore(props.teamCommands, (state) => state.capability?.setEnabled)
+  const capability = useStore(props.teamCommands, (state) => state.capability)
   const addressedChild = props.useSession((snapshot) => snapshot.subagent !== null)
   const listedChild = props.useSessions((state) => {
     const origin = state.byId[props.sessionId]?.origin
@@ -48,20 +52,23 @@ export function ModelSelectorSlot(
   const model = props.useProjection('modelSelection')
 
   const selectEnabled = (enabled: boolean) => {
-    if (!command) return Promise.reject(new Error('Agent Team 服务不可用'))
-    return command(props.sessionId, enabled)
+    if (!capability) return Promise.reject(new Error('Agent Team 服务不可用'))
+    return capability.setEnabled(props.sessionId, enabled)
   }
+  const rememberDefault = (enabled: boolean) =>
+    capability ? capability.rememberDefault(enabled) : Promise.resolve(true)
 
   return (
     <ModelSelector
       {...props}
       team={
-        command && team && !addressedChild && !listedChild && !sideChild
+        capability && team && !addressedChild && !listedChild && !sideChild
           ? {
               enabled: team.enabled,
               ready: model !== undefined,
               needsConfirmation: model !== undefined && model.lastUsed !== null,
               selectEnabled,
+              rememberDefault,
             }
           : undefined
       }

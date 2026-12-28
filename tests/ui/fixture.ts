@@ -155,6 +155,14 @@ export async function serve(
               path: fileURLToPath(new URL('./primitives.mjs', import.meta.url)),
             }),
           )
+          pluginBuild.onResolve({ filter: /^@deepseek-ai\/dsh-client-commands\/client$/ }, () => ({
+            path: fileURLToPath(
+              new URL(
+                '../../node_modules/@deepseek-ai/dsh-client-commands/src/client/index.ts',
+                import.meta.url,
+              ),
+            ),
+          }))
         },
       },
     ],
@@ -177,6 +185,7 @@ export async function serve(
     '<link rel="stylesheet" href="/workbench.css"><main></main>' +
     '<aside aria-label="宿主侧栏">previously-deleted</aside>' +
     '<output aria-label="测试剪贴板"></output><output aria-label="宿主选模记录"></output>' +
+    '<output aria-label="默认团队偏好"></output><output aria-label="搜索流过滤结果"></output>' +
     virtualHostScript() +
     '<script src="/workbench.js"></script></html>'
 

@@ -1,5 +1,4 @@
 import { isAbsolute, join, resolve, basename } from 'node:path'
-import type { Scope } from '../shared/state.ts'
 import { nameSchema } from './schemas.ts'
 
 export class Paths {
@@ -10,31 +9,25 @@ export class Paths {
     this.user = resolve(user)
   }
 
-  base(scope: Scope, workspace = ''): string {
-    if (scope === 'user') return this.user
-    if (!workspace || !isAbsolute(workspace)) throw new Error('请先选择工作区')
-    return join(workspace, '.dsh', 'system_inject')
-  }
-
   config(): string {
     return join(this.user, 'config.json')
   }
 
-  prompts(scope: Scope, workspace = ''): string {
-    return join(this.base(scope, workspace), 'prompts')
+  prompts(): string {
+    return join(this.user, 'prompts')
   }
 
-  newPrompt(scope: Scope, workspace: string, name: string): string {
+  newPrompt(name: string): string {
     nameSchema.parse(name)
     if (name.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) {
       throw new Error('name 不能用作跨平台文件名，请换一个短标识')
     }
     const file = name + '.md'
     if (basename(file) !== file) throw new Error('无效文件名')
-    return join(this.prompts(scope, workspace), file)
+    return join(this.prompts(), file)
   }
 
-  locks(workspace = ''): string[] {
-    return [this.user, ...(workspace ? [this.base('workspace', workspace)] : [])]
+  locks(): string[] {
+    return [this.user]
   }
 }

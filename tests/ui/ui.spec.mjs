@@ -170,6 +170,18 @@ async function sideChat(u) {
     '已发送记录归属主会话',
   )
   await menu()
+
+  await u.button('运行搜索流过滤')
+  await u.until(() => {
+    const raw = u.label('搜索流过滤结果')?.textContent
+    if (!raw) return false
+    const parsed = JSON.parse(raw)
+    return (
+      parsed.done === true &&
+      parsed.ids.includes('native-loop') &&
+      !parsed.ids.includes('rong-side-11111111-2222-3333-4444-555555555555')
+    )
+  }, '侧聊过滤 sessions.searchStream 中的侧聊结果并保留主会话与 done 帧')
 }
 
 const scenarios = { models, speedAndTeam, settings, sideChat, workspaces, operations }

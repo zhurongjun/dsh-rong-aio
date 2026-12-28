@@ -10,17 +10,16 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { errorMessage } from '../../../shared/error.ts'
 import type { Route } from '../shared/protocol.ts'
-import type { CatalogPrompt, Prompt, Scope } from '../shared/state.ts'
+import type { CatalogPrompt, Prompt } from '../shared/state.ts'
 import { ImpactConfirmDialog } from './Dialogs.tsx'
 import { PromptEditor } from './PromptEditor.tsx'
 import type { InjectStore } from './store.ts'
-import { TemplateLibrary, type LibraryView } from './TemplateLibrary.tsx'
+import { TemplateLibrary } from './TemplateLibrary.tsx'
 import { routeKey, Whitelist } from './Whitelist.tsx'
 
 interface EditingSession {
   key: number
   prompt: Prompt
-  scope: Scope
   file?: string
   revision: string
 }
@@ -32,10 +31,7 @@ export function Settings({ store }: { store: InjectStore }) {
   const verified = useStore(store, (state) => state.verified)
 
   const [tab, setTab] = useState<'templates' | 'whitelist'>('templates')
-  const [library, setLibrary] = useState<LibraryView>({
-    query: '',
-    expanded: { user: true, workspace: true },
-  })
+  const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<EditingSession>()
   const [nextEditKey, setNextEditKey] = useState(1)
   const [localError, setLocalError] = useState('')
@@ -72,7 +68,6 @@ export function Settings({ store }: { store: InjectStore }) {
         description: prompt.description,
         body: prompt.body,
       },
-      scope: file?.scope ?? 'user',
       file: file?.file,
       revision: config.revision,
     })
@@ -143,11 +138,9 @@ export function Settings({ store }: { store: InjectStore }) {
         <PromptEditor
           key={editing.key}
           initial={editing.prompt}
-          initialScope={editing.scope}
           file={editing.file}
           revision={editing.revision}
-          workspace={config.workspace}
-          paths={config.paths}
+          promptsPath={config.promptsPath}
           saving={saving}
           references={data.references}
           onSave={(command) => store.execute(command)}
@@ -189,13 +182,8 @@ export function Settings({ store }: { store: InjectStore }) {
                     icon={<IconSearchOutlineRegular />}
                     placeholder="搜索破甲词"
                     type="search"
-                    value={library.query}
-                    onChange={(event) =>
-                      setLibrary({
-                        query: event.target.value,
-                        expanded: { user: true, workspace: true },
-                      })
-                    }
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
                   />
                   <Button
                     size="sm"
@@ -232,9 +220,7 @@ export function Settings({ store }: { store: InjectStore }) {
                 />
                 <TemplateLibrary
                   templates={config.templates}
-                  workspace={config.workspace}
-                  view={library}
-                  onViewChange={setLibrary}
+                  query={query}
                   disabled={disabled}
                   onEdit={(template) => openEditor(template, template)}
                   onExport={(template) => void download(template)}

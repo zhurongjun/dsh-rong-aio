@@ -145,6 +145,23 @@ async function start() {
 
   const current = createStore(() => ({ key: sessions[0].id }))
   const status = { getSnapshot: () => new Map(), subscribe: () => () => {} }
+  let failNextDefaultTeamSave = false
+  const configForms = {
+    get(entryId) {
+      return {
+        async set(field, value) {
+          if (entryId !== 'agent-team' || field !== 'defaultEnabled') return false
+          if (failNextDefaultTeamSave) {
+            failNextDefaultTeamSave = false
+            return false
+          }
+          const out = document.querySelector('output[aria-label="默认团队偏好"]')
+          if (out) out.textContent = String(value)
+          return true
+        },
+      }
+    },
+  }
   const services = {
     slots: {
       inject: (_name, fn) => fn(),
@@ -159,9 +176,12 @@ async function start() {
       },
     },
     inject: (names, fn) => {
-      if (names.every((name) => name.split('.').reduce((v, k) => v?.[k], services))) fn(services)
+      if (names.every((name) => name.split(/[:.]/).reduce((v, k) => v?.[k], services))) {
+        fn(services)
+      }
     },
     effect: (setup) => setup(),
+    configForms,
     conversation: { blocks: { set() {} } },
     sessions: {
       subagentAddress: () => undefined,
@@ -177,7 +197,21 @@ async function start() {
         ready: new Promise((resolve) => setTimeout(resolve, 160)),
         release() {},
       }),
-      search: async () => ({ ok: true, value: { items: [], hasMore: false } }),
+      async *searchStream() {
+        yield {
+          type: 'matches',
+          items: [
+            { sessionId: sessions[0].id, field: 'title', snippet: '主会话命中', highlights: [] },
+            {
+              sessionId: 'rong-side-11111111-2222-3333-4444-555555555555',
+              field: 'title',
+              snippet: '侧聊应被过滤',
+              highlights: [],
+            },
+          ],
+        }
+        yield { type: 'done', hasMore: false, available: true, complete: true }
+      },
     },
     uiConversation: { interactions: { register() {}, getSnapshot: () => [] } },
     uiSession: {
@@ -357,6 +391,30 @@ async function start() {
             }}
           >
             发送测试消息
+          </button>
+          <button
+            onClick={() => {
+              failNextDefaultTeamSave = true
+            }}
+          >
+            模拟默认团队保存失败
+          </button>
+          <button
+            onClick={async () => {
+              const ids = []
+              let done = false
+              for await (const frame of services.sessions.searchStream(
+                { query: 'test' },
+                signal(),
+              )) {
+                if (frame.type === 'matches') ids.push(...frame.items.map((item) => item.sessionId))
+                else if (frame.type === 'done') done = true
+              }
+              const out = document.querySelector('output[aria-label="搜索流过滤结果"]')
+              if (out) out.textContent = JSON.stringify({ ids, done })
+            }}
+          >
+            运行搜索流过滤
           </button>
         </nav>
         {section === 'conversation' ? (

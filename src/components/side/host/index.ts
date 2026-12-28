@@ -2,12 +2,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-workspace/types'
 import * as z from 'zod'
 import type {} from '../../../shared/session-events.ts'
 import { jsonResponse, parseJsonBody, registerJsonEndpoint } from '../../../host/http.ts'
 import { errorMessage } from '../../../shared/error.ts'
 import { createSerialQueue } from '../../../shared/serial-queue.ts'
-import { removeSession, refreshSearchIndex } from '../../../host/remove-session.ts'
+import { removeSession } from '../../../host/remove-session.ts'
 import { commandSchema, permissionSchema, type SideCommand } from '../shared/commands.ts'
 import { sideAgents } from './agents.ts'
 import {
@@ -22,12 +23,19 @@ import { installSideInstructions } from './instructions.ts'
 import { installPermissions } from './permissions.ts'
 import { forkPrefix, prefixSchema, protectPrefix } from './prefix.ts'
 
+declare module '@deepseek-ai/dsh-workspace/types' {
+  interface SessionActivityKindMap {
+    'rong-side': true
+  }
+}
+
 export const inject = [
   'connection',
   'agents',
   'llm',
   'agentDefaultModel',
   'sessionController',
+  'sessionData',
   'sessionPersistence',
   'sessions',
   'storageDomain',
@@ -201,33 +209,135 @@ export async function apply(ctx: Context) {
     })
   }
 
-  async function remove(parent: string, id: SessionId) {
-    assertOwned(parent, id)
+  function isSideActive(id: SessionId) {
     const agent = ctx.agents.get(id)
-    if (
+    return Boolean(
       agent?.status === 'running' ||
       agent?.inbox.nextTurn.length ||
       agent?.inbox.nextStep.length ||
-      approvals.get(id)?.size
-    ) {
+      approvals.get(id)?.size,
+    )
+  }
+
+  async function deletePersistedSide(sideId: SessionId) {
+    const stat = await ctx.sessionPersistence.stat(sideId)
+    if (!stat) {
+      await chats.delete(sideId)
+      approvals.delete(sideId)
+      return
+    }
+    try {
+      await removeSession(ctx, sideId, { id: sideId, createdAt: stat.header.createdAt })
+    } catch (error) {
+      if (!(await ctx.sessionPersistence.stat(sideId))) {
+        approvals.delete(sideId)
+        await chats.delete(sideId).catch(() => {})
+      }
+      throw error
+    }
+    await chats.delete(sideId)
+    approvals.delete(sideId)
+  }
+
+  async function remove(parent: string, id: SessionId) {
+    assertOwned(parent, id)
+    if (isSideActive(id)) {
       throw new Error('请先停止侧聊或清空排队消息，再删除记录')
     }
 
     await agents.release(id, sessions)
-    const stat = await ctx.sessionPersistence.stat(id)
-    if (stat) await removeSession(ctx, id, { id, createdAt: stat.header.createdAt })
-    await chats.delete(id)
-    approvals.delete(id)
-    if (stat) await refreshSearchIndex(ctx, id)
+    await deletePersistedSide(id)
   }
+
+  ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+    const rest = await next()
+    const items: Array<{ id: string; label?: string }> = []
+    if (isSideSession(sessionId)) {
+      if (isSideActive(sessionId)) {
+        const title = chats.get(sessionId)?.title
+        items.push({ id: sessionId, ...(title ? { label: title } : {}) })
+      }
+    } else {
+      for (const [id, row] of chats.entries()) {
+        if (row.parent === sessionId && isSideActive(id as SessionId)) {
+          items.push({ id, ...(row.title ? { label: row.title } : {}) })
+        }
+      }
+    }
+    return items.length ? [{ kind: 'rong-side' as const, items }, ...rest] : rest
+  })
+
+  ctx.on('agent/disposed', ({ agent }) => {
+    if (isSideSession(agent.id)) approvals.delete(agent.id)
+  })
+
+  ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+    const targets = new Set<SessionId>()
+    const set = new Set<string>(sessionIds)
+    for (const sid of sessionIds) {
+      if (isSideSession(sid)) targets.add(sid)
+    }
+    for (const [id, row] of chats.entries()) {
+      if (set.has(id) || set.has(row.parent)) targets.add(id as SessionId)
+    }
+    const results = await Promise.allSettled(
+      [...targets].map(async (id) => {
+        try {
+          await agents.release(id, sessions)
+        } finally {
+          approvals.delete(id)
+        }
+      }),
+    )
+    const failures = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    )
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) {
+      throw new AggregateError(failures, '停止关联侧聊失败')
+    }
+  })
+
+  async function purgeDeleted(
+    sessionIds: readonly SessionId[],
+    options: { includeSideIds: boolean; rethrow: boolean },
+  ) {
+    const set = new Set<string>(sessionIds)
+    await queue.run(async () => {
+      if (options.includeSideIds) {
+        for (const sid of sessionIds) {
+          if (chats.get(sid)) await chats.delete(sid)
+          approvals.delete(sid)
+        }
+      }
+      const failures: unknown[] = []
+      for (const [id, row] of Array.from(chats.entries())) {
+        if (!set.has(row.parent)) continue
+        const sideId = id as SessionId
+        try {
+          await agents.release(sideId, sessions)
+          approvals.delete(sideId)
+          await deletePersistedSide(sideId)
+        } catch (error) {
+          if (options.rethrow) failures.push(error)
+          else
+            ctx.logger.warn(`side: 清理已删除主会话的侧聊 "${sideId}" 失败：${errorMessage(error)}`)
+        }
+      }
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) {
+        throw new AggregateError(failures, '清理已删除主会话的关联侧聊失败')
+      }
+    })
+  }
+
+  ctx.on('workspace/session-deleted', ({ sessionIds }) =>
+    purgeDeleted(sessionIds, { includeSideIds: true, rethrow: false }),
+  )
 
   ctx.on('rong-aio/session-removing', async (parent) => {
     if (isSideSession(parent)) return
-    await queue.run(async () => {
-      for (const [id, row] of chats.entries()) {
-        if (row.parent === parent) await remove(parent, id as SessionId)
-      }
-    })
+    await purgeDeleted([parent], { includeSideIds: false, rethrow: true })
   })
 
   ctx.on('session/event', (s, e) => {

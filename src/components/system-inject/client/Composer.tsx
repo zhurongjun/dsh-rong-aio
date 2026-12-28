@@ -19,7 +19,7 @@ import { SettingsModal, SnapshotDialog } from './Dialogs.tsx'
 
 type Props = PropsRuntime<'conversation.input.left'> & {
   store: InjectStore
-  settingsFor: (workspace?: string) => InjectStore
+  settingsStore: InjectStore
   available: boolean
 }
 
@@ -29,7 +29,7 @@ export function Composer(props: Props) {
     <ActiveComposer
       sessionId={props.sessionId}
       store={props.store}
-      settingsFor={props.settingsFor}
+      settingsStore={props.settingsStore}
     />
   )
 }
@@ -37,8 +37,8 @@ export function Composer(props: Props) {
 function ActiveComposer({
   sessionId,
   store,
-  settingsFor,
-}: Pick<Props, 'sessionId' | 'store' | 'settingsFor'>) {
+  settingsStore,
+}: Pick<Props, 'sessionId' | 'store' | 'settingsStore'>) {
   const data = useStore(store, (state) => state.data)
   const error = useStore(store, (state) => state.error)
   const errorId = useStore(store, (state) => state.errorId)
@@ -151,10 +151,9 @@ function ActiveComposer({
                   >
                     {item.display_name}
                   </span>
-                  <small className="rong-inject-menu-detail rong-truncate">
-                    {item.scope === 'user' ? '用户' : '工程'}
-                    {item.conflict ? ' · 名称冲突' : ''}
-                  </small>
+                  {item.conflict && (
+                    <small className="rong-inject-menu-detail rong-truncate">名称冲突</small>
+                  )}
                 </span>
               </MenuItemButton>
             ))}
@@ -191,7 +190,7 @@ function ActiveComposer({
           }}
           title="破甲模式"
         >
-          <Settings key={view?.workspace ?? ''} store={settingsFor(view?.workspace)} />
+          <Settings store={settingsStore} />
         </SettingsModal>
       )}
 

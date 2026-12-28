@@ -541,31 +541,31 @@ test('旧版无分段系统提示的主会话在升级后新建侧聊可完成�
   )
   await f.agent.whenIdle()
 
-  // 模拟 DSH 0.2.x 遗留日志：system/message 没有 source.sections，且工具定义随升级更新。
-  await f.agent.runMaintenance(async () => {
-    const { session } = f.agent
-    const read = await f.ctx.sessionQuery.readSession(f.agent.id)
-    const systemEvent = read.events.find(
-      (e) => session.surface.nodes.includes(e.seq) && e.type === 'system/message',
-    )
-    assert.ok(systemEvent)
-    session.append(
-      'system/message',
-      {
-        turn: 1,
-        step: 1,
-        message: createMessage({
-          role: 'system',
-          content: [{ type: 'text', text: 'legacy 0.2.2 system prompt' }],
-          source: { kind: 'system-prompt' },
-        }),
-      },
-      {
-        surfaceOp: { op: 'replace', startSeq: systemEvent.seq, endSeq: systemEvent.seq },
-        sourceEventSeqs: [systemEvent.seq],
-      },
-    )
-  })
+  // 模拟 DSH 0.2.x 遗留日志：首轮 system/message 没有 source.sections，且工具定义随升级更新。
+  const recorded = await f.ctx.sessionQuery.readSession(f.agent.id)
+  const legacyEvents = recorded.events.map((event) =>
+    event.type === 'system/message'
+      ? {
+          ...event,
+          data: {
+            ...event.data,
+            message: createMessage({
+              role: 'system',
+              content: [{ type: 'text', text: 'legacy 0.2.2 system prompt' }],
+              source: { kind: 'system-prompt' },
+            }),
+          },
+        }
+      : event,
+  )
+  const legacyId = 'legacy-parent' as SessionId
+  const legacyData = await f.ctx.sessionData.create(
+    legacyId,
+    { cwd: f.workspace },
+    { seed: legacyEvents },
+  )
+  const legacyHandle = await f.ctx.agents.createFromData(legacyData, { agentOptions: f.route })
+  await f.ctx.sessions.flush(legacyHandle.agent.session)
   removeOldTool()
   f.ctx.tools.register({
     name: 'inspect_legacy',
@@ -578,7 +578,7 @@ test('旧版无分段系统提示的主会话在升级后新建侧聊可完成�
     execute: async () => 'ok',
   })
 
-  const id = await sendFirst(f, await draft(f), '升级后的侧聊首问')
+  const id = await sendFirst(f, await draft(f, legacyId), '升级后的侧聊首问')
   const child = f.getAgent(id)
   await child.whenIdle()
   const firstEnd = (await child.session.readEvents()).at(-1) as
@@ -591,7 +591,7 @@ test('旧版无分段系统提示的主会话在升级后新建侧聊可完成�
   assert.equal(upgraded.input[0].role, 'system')
   assert.ok(Array.isArray(upgraded.input[0].source.sections))
   assert.match(JSON.stringify(upgraded.input), /旧版本主会话问题/)
-  assertSideOpening(upgraded.input, f.agent.id, '升级后的侧聊首问')
+  assertSideOpening(upgraded.input, legacyId, '升级后的侧聊首问')
   assert.equal(
     upgraded.tools.find((tool) => tool.name === 'inspect_legacy')?.description,
     '新版工具说明',
@@ -897,4 +897,74 @@ test('恢复冷侧聊时按 agentPreset 投影（含默认预设回退）挂载�
     200,
   )
   assert.deepEqual(mounted, ['ptc', 'ptc'])
+})
+
+test('宿主原生删除主会话时，侧聊响应 session-stop 与 session-deleted 释放句柄并隔离单条清理失败', async (t) => {
+  const f = await runtime(t, { side: true })
+  const mainHandle = await f.ctx.agents.create({
+    sessionId: 'native-delete-main' as SessionId,
+    meta: { cwd: f.workspace },
+    agentOptions: f.route,
+  })
+  const parentId = mainHandle.agent.id
+  await f.ctx.sessions.flush(mainHandle.agent.session)
+
+  // 两条空白主会话侧聊（无 parentSession），其中一条将被外部写锁占用以验证故障隔离。
+  const lockedBlankSideId = await sendFirst(f, await draft(f, parentId), '被占用的空白父侧聊')
+  await f.getAgent(lockedBlankSideId).whenIdle()
+  const freeBlankSideId = await sendFirst(f, await draft(f, parentId), '可清理的空白父侧聊')
+  await f.getAgent(freeBlankSideId).whenIdle()
+
+  // 主会话发言后创建普通分叉侧聊（有 parentSession）
+  assert.deepEqual(await f.run(mainHandle.agent, '主会话首问'), { kind: 'completed' })
+  const forkedSideId = await sendFirst(f, await draft(f, parentId), '分叉父侧聊')
+  await f.getAgent(forkedSideId).whenIdle()
+
+  // 先通过 stopActivity 归档（触发 workspace/session-stop 释放所有关联侧聊句柄），再外部锁定其中一条空白父侧聊。
+  await f.ctx.workspaceRegistry.archiveSession(parentId, { stopActivity: true })
+  assert.equal(f.ctx.agents.get(forkedSideId as SessionId), undefined)
+  assert.equal(f.ctx.agents.get(lockedBlankSideId as SessionId), undefined)
+  assert.equal(f.ctx.agents.get(freeBlankSideId as SessionId), undefined)
+
+  // 重新打开分叉侧聊并模拟宿主释放主会话句柄，同时外部持有 lockedBlankSideId 的写锁。
+  assert.equal(
+    (await f.request('rong-aio.side', { parent: parentId, action: 'open', id: forkedSideId }))
+      .status,
+    200,
+  )
+  const externalLock = await f.ctx.sessionPersistence.open(lockedBlankSideId as SessionId, 'write')
+  try {
+    await mainHandle.dispose()
+    const deleted = await f.ctx.workspaceRegistry.deleteSession(parentId)
+    assert.deepEqual(deleted, [parentId, forkedSideId])
+
+    // workspace/session-deleted 为异步广播，等待可清理的空白父侧聊被删除，同时被锁定的那条保留记录不丢失。
+    for (let i = 0; i < 40; i++) {
+      const freeRemaining = await f.ctx.sessionPersistence.stat(freeBlankSideId as SessionId)
+      const rows = (
+        (await (await f.request('rong-aio.side?parent=' + parentId)).json()) as {
+          rows: Array<{ id: string }>
+        }
+      ).rows
+      if (!freeRemaining && rows.length === 1 && rows[0].id === lockedBlankSideId) break
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+
+    assert.equal(f.ctx.agents.get(forkedSideId as SessionId), undefined)
+    assert.equal(f.ctx.agents.get(freeBlankSideId as SessionId), undefined)
+    assert.equal(await f.ctx.sessionPersistence.stat(parentId), undefined)
+    assert.equal(await f.ctx.sessionPersistence.stat(forkedSideId as SessionId), undefined)
+    assert.equal(await f.ctx.sessionPersistence.stat(freeBlankSideId as SessionId), undefined)
+    assert.ok(await f.ctx.sessionPersistence.stat(lockedBlankSideId as SessionId))
+    assert.deepEqual(
+      (
+        (await (await f.request('rong-aio.side?parent=' + parentId)).json()) as {
+          rows: Array<{ id: string }>
+        }
+      ).rows.map((row) => row.id),
+      [lockedBlankSideId],
+    )
+  } finally {
+    await externalLock.close()
+  }
 })

@@ -64,7 +64,6 @@ export const rpcSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('save-template'),
       revision,
-      scope: z.enum(['user', 'workspace']),
       file: id.optional(),
       template: promptSchema,
       confirmed: z.boolean().optional(),

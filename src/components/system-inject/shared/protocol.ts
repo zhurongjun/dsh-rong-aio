@@ -1,4 +1,4 @@
-import type { CatalogPrompt, InjectState, Prompt, ResolvedState, Scope } from './state.ts'
+import type { CatalogPrompt, InjectState, Prompt, ResolvedState } from './state.ts'
 
 export const API = '/api/rong-aio.system-inject'
 
@@ -18,7 +18,6 @@ export type Command =
   | {
       type: 'save-template'
       revision: string
-      scope: Scope
       file?: string
       template: Prompt
       confirmed?: boolean
@@ -33,16 +32,14 @@ export interface RequestFailure {
 
 export interface ConfigView {
   revision: string
-  workspace: string
   templates: CatalogPrompt[]
   whitelist: Route[]
-  paths: Partial<Record<Scope, string>>
+  promptsPath: string
   errors: string[]
 }
 
 export interface SessionView {
   sessionId: string
-  workspace: string
   inheritedFrom?: string
   resolved: ResolvedState
   busy: boolean

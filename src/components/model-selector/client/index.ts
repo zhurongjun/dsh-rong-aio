@@ -2,23 +2,34 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createStore } from 'zustand/vanilla'
 import { mountStyle } from '../../../client/style.ts'
 import { ModelSelectorSlot, type SelectorInjected, type TeamCapability } from './ModelSelector.tsx'
 import css from './styles.css'
 
-export const inject = ['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session']
+export const inject = ['slots', 'modelDirectories', 'sessions', 'remote', 'remote:session']
 
 export function apply(ctx: Context): void {
   const teamCommands = createStore<{ capability: TeamCapability }>(() => ({
     capability: undefined,
   }))
 
-  ctx.inject(['remote.agentTeams'], (scope) => {
+  ctx.inject(['remote:agentTeams'], (scope) => {
     scope.effect(() => {
       const capability: NonNullable<TeamCapability> = {
         setEnabled: (sessionId, enabled, signal) =>
           scope.remote.agentTeams.setEnabled(sessionId, enabled, signal),
+        rememberDefault: async (enabled) => {
+          const settings = scope.get('configForms')?.get('agent-team')
+          if (!settings) return true
+          try {
+            return await settings.set('defaultEnabled', enabled)
+          } catch (error) {
+            scope.logger.warn(error)
+            return false
+          }
+        },
       }
       teamCommands.setState({ capability })
       return () => {

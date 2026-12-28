@@ -1,8 +1,8 @@
 {
   "baseline": {
-    "version": "0.3.0-rc.5",
-    "commit": "42235f1263a2e7bd2e07617d27f498dcbb77a261",
-    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/42235f1263a2e7bd2e07617d27f498dcbb77a261/"
+    "version": "0.4.0-rc.1",
+    "commit": "a27af8b2726eccfcbdbffc1c79b5100248bb81bc",
+    "sourceBase": "https://github.com/deepseek-ai/deepseek-harness/blob/a27af8b2726eccfcbdbffc1c79b5100248bb81bc/"
   },
   "tokens": {
     "--dsh-content-font-delta-secondary": {
@@ -37,12 +37,12 @@
     },
     "--dsh-composer-model-icon-display": {
       "kind": "component-contract",
-      "source": "packages/client/ui-model-selection/src/client/ModelSelect.module.css#L71",
+      "source": "packages/client/ui-model-selection/src/client/ModelSelect.module.css#L67",
       "role": "输入框窄宽度下切换模型文字与图标；不是全局主题 token"
     },
     "--dsh-composer-model-text-display": {
       "kind": "component-contract",
-      "source": "packages/client/ui-model-selection/src/client/ModelSelect.module.css#L79",
+      "source": "packages/client/ui-model-selection/src/client/ModelSelect.module.css#L52",
       "role": "输入框窄宽度下切换模型文字与图标；不是全局主题 token"
     },
     "--dsh-scrollbar-thumb": {
@@ -170,11 +170,6 @@
       "source": "packages/client/ui-theme/src/styles/gradient-shadow-text.css#L262",
       "role": "排版"
     },
-    "--dsw-font-xxs-12-font-size": {
-      "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/gradient-shadow-text.css#L252",
-      "role": "排版"
-    },
     "--dsw-radius-sm": {
       "kind": "theme",
       "source": "packages/client/ui-theme/src/styles/base.css#L19",
@@ -225,15 +220,10 @@
       "source": "packages/client/ui-theme/src/styles/base.css#L13",
       "role": "破甲词短标识跟随宿主代码字体"
     },
-    "--dsw-alias-bg-module-platform": {
-      "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/design-platform.css#L190",
-      "role": "破甲词短标识底色"
-    },
     "--dsw-alias-border-l2": {
       "kind": "theme",
       "source": "packages/client/ui-theme/src/styles/design-platform.css#L200",
-      "role": "破甲词来源分组间分隔线"
+      "role": "次级分隔线与卡片描边"
     },
     "--dsw-alias-settings-card-fill": {
       "kind": "theme",
@@ -249,11 +239,6 @@
       "kind": "theme",
       "source": "packages/client/ui-theme/src/styles/base.css#L21",
       "role": "模板卡片与空状态容器圆角"
-    },
-    "--dsw-radius-xl": {
-      "kind": "theme",
-      "source": "packages/client/ui-theme/src/styles/base.css#L22",
-      "role": "内置插件同款独立卡片圆角"
     },
     "--dsw-radius-xs": {
       "kind": "theme",

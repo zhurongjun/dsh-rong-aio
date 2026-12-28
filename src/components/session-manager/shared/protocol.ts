@@ -26,5 +26,4 @@ export interface Outcome {
 
 export interface BatchResult {
   outcomes: Outcome[]
-  warning?: string
 }

@@ -83,30 +83,19 @@ function systemText(options: GenerateOptions): string {
   return options.system ?? effectiveSystemText(options.messages)
 }
 
+export function isAuxiliaryRequest(options: GenerateOptions): boolean {
+  return Boolean(options.purpose) && options.purpose !== 'compaction'
+}
+
 export async function guardRequest(
   controller: Controller,
   options: GenerateOptions,
 ): Promise<void> {
   const id = options.sessionId
-  if (!id || !controller.sessions.entries.has(id)) return
+  if (!id || isAuxiliaryRequest(options) || !controller.sessions.entries.has(id)) return
 
   try {
-    const body = controller.body(id)
-    const text = systemText(options)
-    const trimmed = body.trim()
-
-    if (
-      options.purpose === 'session-title' &&
-      (!trimmed ||
-        (!text.includes(trimmed) &&
-          !options.messages.some((item) =>
-            item.content.some((part) => part.type === 'text' && part.text.includes(trimmed)),
-          )))
-    ) {
-      return
-    }
-
-    await controller.admit(id, options, text)
+    await controller.admit(id, options, systemText(options))
   } catch (error) {
     throw controller.fail(id, error)
   }

@@ -17,19 +17,13 @@ interface State {
 
 export function createInjectStore(
   sessionId?: string,
-  workspace = '',
   onRelease?: () => void,
   onBlockChange?: (reason: string | undefined) => void,
 ) {
   const store = createStore<State>(() => ({ saving: false, verified: false, errorId: 0 }))
 
   const endpoint =
-    API.replace(/^\//, '') +
-    (sessionId
-      ? `?sessionId=${encodeURIComponent(sessionId)}`
-      : workspace
-        ? `?workspace=${encodeURIComponent(workspace)}`
-        : '')
+    API.replace(/^\//, '') + (sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '')
 
   let disposed = false
   const scope = createAbortScope()
@@ -76,8 +70,7 @@ export function createInjectStore(
 
   function validateView(data: StateView): StateView {
     if (
-      (!sessionId &&
-        (!Array.isArray(data.config?.templates) || data.config.workspace !== workspace)) ||
+      (!sessionId && !Array.isArray(data.config?.templates)) ||
       (sessionId && data.session?.sessionId !== sessionId)
     ) {
       throw new Error('破甲模式接口返回无效状态')

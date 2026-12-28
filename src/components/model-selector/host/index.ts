@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-workspace'
 import * as z from 'zod'
 import {
   HttpError,
@@ -11,7 +12,6 @@ import {
   registerJsonEndpoint,
 } from '../../../host/http.ts'
 import { speedKey, speedRuleFor, type SpeedMode, type SpeedRule } from '../shared/speed.ts'
-import { installDefaultTeam } from './default-team.ts'
 import { createSpeedTransport } from './speed-transport.ts'
 import type {} from '../../../shared/session-events.ts'
 
@@ -59,17 +59,19 @@ function modesForRoute(ctx: Context, provider: string, rule: SpeedRule): readonl
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  const ensureSessionTeam = installDefaultTeam(ctx)
-
   const domain = await ctx.storageDomain.open(spec)
   ctx.effect(() => () => domain.close())
 
   const table = domain.table('selections')
-  ctx.on('rong-aio/session-removing', async (id) => {
+  const removeSelections = async (id: string) => {
     const prefix = `[${JSON.stringify(id)},`
     for (const key of table.keys()) {
       if (key.startsWith(prefix)) await table.delete(key)
     }
+  }
+  ctx.on('rong-aio/session-removing', removeSelections)
+  ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
+    for (const id of sessionIds) await removeSelections(id)
   })
 
   const transport = createSpeedTransport()
@@ -85,7 +87,6 @@ export async function apply(ctx: Context): Promise<void> {
 
       if (request.method === 'GET') {
         identity = parseQueryParams(request, identitySchema, '无效的会话或模型标识')
-        await ensureSessionTeam(identity.sessionId)
       } else {
         const raw: unknown = await request.json().catch(() => undefined)
         const idParsed = identitySchema.safeParse(raw)

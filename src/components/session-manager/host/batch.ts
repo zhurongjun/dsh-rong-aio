@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
-import { refreshSearchIndex, removeSession } from '../../../host/remove-session.ts'
+import { removeSession, summarizeCleanupError } from '../../../host/remove-session.ts'
 import { createSpillScanCache, type SpillScanCache } from '../../../host/session-spill.ts'
 import { errorMessage } from '../../../shared/error.ts'
 import type {} from '../../../shared/session-events.ts'
@@ -91,14 +91,34 @@ async function deletableBatchIds(
   return excluding.size <= 1 ? new Set<string>() : excluding
 }
 
-async function clearMissingRootState(ctx: Context, id: SessionId): Promise<void> {
-  await ctx.parallel('rong-aio/session-removing', id)
-  await ctx.storageDomain.get('session_projcache')?.table('sessions').delete(id)
-  for (const workspace of ctx.workspaceRegistry.list()) {
-    if (workspace.sessionIds.includes(id)) await workspace.detachSession(id)
+async function clearMissingRootState(
+  ctx: Context,
+  id: SessionId,
+  emitRemoved: boolean,
+): Promise<void> {
+  const failures: unknown[] = []
+  const run = async (step: () => unknown) => {
+    try {
+      await step()
+    } catch (error) {
+      failures.push(error)
+    }
   }
-  await ctx.workspaceRegistry.unpinSession(id)
-  await ctx.workspaceRegistry.unarchiveSession(id)
+
+  await run(() => ctx.storageDomain.get('session_projcache')?.table('sessions').delete(id))
+  for (const workspace of ctx.workspaceRegistry.list()) {
+    if (workspace.sessionIds.includes(id)) {
+      await run(() => workspace.detachSession(id))
+    }
+  }
+  await run(() => ctx.workspaceRegistry.unpinSession(id))
+  await run(() => ctx.workspaceRegistry.unarchiveSession(id))
+  await run(() => ctx.parallel('rong-aio/session-removing', id))
+  if (emitRemoved) {
+    await run(() => ctx.emit('api-session/removed', id))
+  }
+
+  if (failures.length) throw summarizeCleanupError(failures)
 }
 
 async function applyAction(
@@ -111,20 +131,37 @@ async function applyAction(
 ) {
   const id = target.id as SessionId
   if (action === 'delete') {
-    const { rootExists, descendants } = await validateDeleteTree(ctx, sessions, target, lineage)
-    for (const descendant of descendants) {
-      await removeSession(ctx, descendant.id as SessionId, descendant, spillCache)
-    }
+    const { rootExists } = await validateDeleteTree(ctx, sessions, target, lineage)
     if (rootExists) {
       await releaseIdleSession(ctx, sessions, id)
       if (await ctx.sessionPersistence.stat(id)) {
-        return removeSession(ctx, id, target, spillCache)
+        await removeSession(ctx, id, target, spillCache)
+        return
       }
-      await clearMissingRootState(ctx, id)
-      ctx.emit('api-session/removed', id)
-      return
     }
-    return clearMissingRootState(ctx, id)
+    const cleanupFailures: unknown[] = []
+    for (const child of lineage.childrenByParent.get(id) ?? []) {
+      const stored = await ctx.sessionPersistence.stat(child.id)
+      if (!stored) continue
+      try {
+        await removeSession(
+          ctx,
+          child.id,
+          { id: child.id, createdAt: stored.header.createdAt },
+          spillCache,
+        )
+      } catch (error) {
+        if (await ctx.sessionPersistence.stat(child.id)) throw error
+        cleanupFailures.push(error)
+      }
+    }
+    try {
+      await clearMissingRootState(ctx, id, rootExists)
+    } catch (error) {
+      cleanupFailures.push(error)
+    }
+    if (cleanupFailures.length) throw summarizeCleanupError(cleanupFailures)
+    return
   }
 
   const claimed = ctx.bail('rong-aio/session-claim', id)
@@ -201,18 +238,6 @@ export async function applyBatch(
       outcomes.push({ id: target.id })
     } catch (error) {
       outcomes.push({ id: target.id, error: errorMessage(error) })
-    }
-  }
-
-  const removed = action === 'delete' && outcomes.find((item) => !item.error)
-  if (removed) {
-    try {
-      await refreshSearchIndex(ctx, removed.id as SessionId)
-    } catch (error) {
-      return {
-        outcomes,
-        warning: '磁盘删除已完成，全文索引待同步。' + errorMessage(error),
-      }
     }
   }
 

@@ -18,7 +18,13 @@ import {
 import { sessionDirectory, sessionRoot } from '../../../host/session-location.ts'
 import { API, isInjectSelectionError, type StateView } from '../shared/protocol.ts'
 import { Controller } from './controller.ts'
-import { currentModel, guardRequest, hasRequestHistory, installSelectionGuard } from './guards.ts'
+import {
+  currentModel,
+  guardRequest,
+  hasRequestHistory,
+  installSelectionGuard,
+  isAuxiliaryRequest,
+} from './guards.ts'
 import { exportMarkdown, importMarkdown } from './markdown.ts'
 import { Paths } from './paths.ts'
 import { rpcSchema } from './schemas.ts'
@@ -33,7 +39,6 @@ export const inject = [
   'loader',
   'sessionPersistence',
   'sessionController',
-  'workspaceRegistry',
   'agentDefaultModel',
   'sessionQuery',
 ]
@@ -85,6 +90,9 @@ export async function apply(ctx: Context): Promise<void> {
   const controller = new Controller(paths, sessions, (id) => currentModel(ctx, id))
   ctx.on('rong-aio/session-removing', (id) => {
     sessions.entries.delete(id)
+  })
+  ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+    for (const id of sessionIds) sessions.entries.delete(id)
   })
   ctx.effect(() => () => controller.close())
 
@@ -150,15 +158,17 @@ export async function apply(ctx: Context): Promise<void> {
     return result
   })
 
-  ctx.on('llm/stream', (options, next) =>
-    (async function* () {
-      if (options.sessionId && ctx.agents.list().some((agent) => agent.id === options.sessionId)) {
-        await initialize(options.sessionId)
+  ctx.on('llm/stream', (options, next) => {
+    const sessionId = options.sessionId
+    if (!sessionId || isAuxiliaryRequest(options)) return next()
+    return (async function* () {
+      if (ctx.agents.list().some((agent) => agent.id === sessionId)) {
+        await initialize(sessionId)
       }
       await guardRequest(controller, options)
       yield* next()
-    })(),
-  )
+    })()
+  })
 
   registerJsonEndpoint(ctx, {
     path: API,
@@ -193,23 +203,12 @@ export async function apply(ctx: Context): Promise<void> {
       const id = url.searchParams.get('sessionId') || undefined
       if (id) await initialize(id)
 
-      const workspace = id
-        ? (sessions.get(id).meta.cwd ?? '')
-        : (url.searchParams.get('workspace') ?? '')
-      if (
-        workspace &&
-        !ctx.workspaceRegistry.list().some((item) => item.path === workspace) &&
-        ![...sessions.entries.values()].some((entry) => entry.meta.cwd === workspace)
-      ) {
-        throw new Error('工作区未在 DSH 中注册')
-      }
-
       if (parsedCommand) {
         if ('sessionId' in parsedCommand) await initialize(parsedCommand.sessionId)
-        await controller.command(parsedCommand, workspace)
+        await controller.command(parsedCommand)
       }
 
-      const view = await controller.view(id, workspace)
+      const view = await controller.view(id)
       const { routes, catalogErrors } = id
         ? { routes: [], catalogErrors: [] }
         : await loadCatalogRoutes(ctx)

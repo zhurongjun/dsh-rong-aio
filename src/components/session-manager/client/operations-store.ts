@@ -94,7 +94,7 @@ export function createSessionOperationsStore(refreshSidebar: () => Promise<void>
 
   const perform = (action: Action, items: SessionNode[]) =>
     run(async (signal) => {
-      const { outcomes, warning } = await request<BatchResult>(signal, {
+      const { outcomes } = await request<BatchResult>(signal, {
         action,
         targets: items.map(({ row }) => ({ id: row.id, createdAt: row.createdAt })),
         ...(action === 'delete' && { confirmed: true }),
@@ -106,7 +106,6 @@ export function createSessionOperationsStore(refreshSidebar: () => Promise<void>
       const messages = failed.map(
         (result) => `${titles.get(result.id) ?? result.id}：${result.error}`,
       )
-      if (warning) messages.push(warning)
 
       const succeeded = outcomes.length - failed.length
       store.setState({

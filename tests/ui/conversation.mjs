@@ -144,8 +144,22 @@ export async function speedAndTeam(u) {
   await u.button('another')
   await u.until(() => u.label('another'), '切换新会话')
   await panel(u)
-  await u.until(() => team(u)?.getAttribute('aria-label').includes('开启'), '新会话默认启用团队')
+  await u.until(() => team(u)?.getAttribute('aria-label').includes('关闭'), '新会话默认关闭团队')
   u.check(!u.label('重置当前模型的推理强度'), '已移除右侧重置按钮')
+
+  const choose = async (label) => {
+    await panel(u)
+    await u.click(() => team(u), '团队菜单')
+    await u.click(() => u.text('[role=menuitemradio]', label), label)
+  }
+
+  await choose('开启')
+  await u.until(
+    () =>
+      team(u)?.getAttribute('aria-label').includes('开启') &&
+      u.label('默认团队偏好').textContent === 'true',
+    '开启团队并同步保存新会话默认值',
+  )
   await u.until(() => {
     const header = u.one('.rong-effort-header')?.getBoundingClientRect()
     const heading = u.one('.rong-model-heading')?.getBoundingClientRect()
@@ -230,12 +244,6 @@ export async function speedAndTeam(u) {
   u.document.activeElement.click()
   await u.until(() => trigger(u)?.getAttribute('aria-label').includes('超快模式'), '新速度已确认')
 
-  const choose = async (label) => {
-    await panel(u)
-    await u.click(() => team(u), '团队菜单')
-    await u.click(() => u.text('[role=menuitemradio]', label), label)
-  }
-
   await closePanel(u)
 
   await selectTemplate(u, '破甲词')
@@ -257,7 +265,28 @@ export async function speedAndTeam(u) {
   await choose('关闭')
   await u.button('确认停用')
   await panel(u)
-  await u.until(() => team(u)?.getAttribute('aria-label').includes('关闭'), '团队已停用')
+  await u.until(
+    () =>
+      team(u)?.getAttribute('aria-label').includes('关闭') &&
+      u.label('默认团队偏好').textContent === 'false',
+    '团队已停用并同步保存默认关闭',
+  )
+
+  const alertsBeforeDefaultFail = new Set(u.all('[role=alert]'))
+  await closePanel(u)
+  await u.button('模拟默认团队保存失败')
+  await choose('开启')
+  await u.until(
+    () =>
+      team(u)?.getAttribute('aria-label').includes('开启') &&
+      u
+        .all('[role=alert]')
+        .some(
+          (el) =>
+            !alertsBeforeDefaultFail.has(el) && el.textContent.includes('未能保存新会话默认值'),
+        ),
+    '默认偏好保存失败时保留当前会话状态并提示警告',
+  )
 
   await u.button('team-child')
   await u.until(() => u.label('team-child'), '子会话加载')
@@ -285,20 +314,17 @@ export async function settings(u) {
 
   await u.button('破甲设置')
   await u.until(() => {
-    const toggle = u.one('button[aria-expanded][aria-controls]')
-    const card = u.one('ul[aria-label="全局破甲词"] > li')
+    const card = u.one('ul[aria-label="破甲词"] > li')
     const open = u.one('button[aria-label^="编辑破甲词"]')
     const actions = u.one('button[aria-label$="的操作"]')
     const code = card?.querySelector('code')
-    if (!toggle || !card || !open || !actions || !code) return false
-    const groupRect = card.closest('section').getBoundingClientRect()
-    const toggleRect = toggle.getBoundingClientRect()
+    if (!card || !open || !actions || !code) return false
     const cardRect = card.getBoundingClientRect()
     const openRect = open.getBoundingClientRect()
     const actionsRect = actions.getBoundingClientRect()
     const codeRect = code.getBoundingClientRect()
     return (
-      toggleRect.left <= groupRect.left + 8 &&
+      !u.one('button[aria-expanded][aria-controls]') &&
       openRect.left >= cardRect.left &&
       openRect.right <= actionsRect.left + 1 &&
       actionsRect.right <= cardRect.right + 1 &&
@@ -307,9 +333,10 @@ export async function settings(u) {
       codeRect.right <= cardRect.right + 1 &&
       codeRect.bottom <= cardRect.bottom + 1
     )
-  }, '模板卡片排版左对齐、标题与操作按钮不重叠且内容不溢出卡片边界')
+  }, '模板卡片排版左对齐、无工作区分组折叠、标题与操作按钮不重叠且内容不溢出卡片边界')
   await u.click(() => u.one('button[aria-label^="编辑破甲词"]'), '编辑模板')
   await u.until(() => u.one('textarea')?.value === '\nLITERAL {{keep}}\n', '编辑器加载原文')
+  u.check(!u.one('.rong-inject-choice-trigger'), '编辑器仅展示只读全局路径，不再提供作用域选择')
   await u.action('返回模板库')
 
   await u.button('新建')
